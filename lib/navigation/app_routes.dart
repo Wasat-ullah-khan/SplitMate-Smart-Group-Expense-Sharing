@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../screens/auth_gate.dart';
+import '../screens/dashboard_screen.dart';
+import '../screens/forgot_password_screen.dart';
+import '../screens/login_screen.dart';
 import '../screens/placeholder_screen.dart';
-import '../screens/welcome_screen.dart';
+import '../screens/register_screen.dart';
+import '../services/auth_service.dart';
 
 /// Centralized named route definitions and route generator for SplitMate.
 class AppRoutes {
@@ -10,6 +15,7 @@ class AppRoutes {
   static const String welcome = '/';
   static const String login = '/login';
   static const String register = '/register';
+  static const String forgotPassword = '/forgot-password';
   static const String dashboard = '/dashboard';
   static const String groups = '/groups';
   static const String expenses = '/expenses';
@@ -18,10 +24,8 @@ class AppRoutes {
   static const String profile = '/profile';
   static const String settings = '/settings';
 
-  static final Map<String, ({String title, IconData icon})> _placeholders = {
-    login: (title: 'Login', icon: Icons.login_rounded),
-    register: (title: 'Create Account', icon: Icons.person_add_alt_1_rounded),
-    dashboard: (title: 'Dashboard', icon: Icons.dashboard_outlined),
+  static final Map<String, ({String title, IconData icon})>
+      _protectedPlaceholders = {
     groups: (title: 'Groups', icon: Icons.group_outlined),
     expenses: (title: 'Expenses', icon: Icons.receipt_long_outlined),
     settlements: (title: 'Settlements', icon: Icons.handshake_outlined),
@@ -33,22 +37,64 @@ class AppRoutes {
   /// Builds the route for the requested [RouteSettings].
   static Route<dynamic> onGenerateRoute(
     RouteSettings settings, {
+    required AuthService authService,
     required VoidCallback onToggleTheme,
   }) {
-    if (settings.name == welcome) {
+    if (settings.name == welcome || settings.name == dashboard) {
       return MaterialPageRoute<void>(
         settings: settings,
-        builder: (_) => WelcomeScreen(onToggleTheme: onToggleTheme),
+        builder: (_) => AuthGate(
+          authService: authService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => DashboardScreen(
+            authService: authService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
       );
     }
 
-    final placeholder = _placeholders[settings.name];
+    if (settings.name == login) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => LoginScreen(
+          authService: authService,
+          onToggleTheme: onToggleTheme,
+        ),
+      );
+    }
+
+    if (settings.name == register) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => RegisterScreen(
+          authService: authService,
+          onToggleTheme: onToggleTheme,
+        ),
+      );
+    }
+
+    if (settings.name == forgotPassword) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => ForgotPasswordScreen(
+          authService: authService,
+          onToggleTheme: onToggleTheme,
+        ),
+      );
+    }
+
+    final placeholder = _protectedPlaceholders[settings.name];
     if (placeholder != null) {
       return MaterialPageRoute<void>(
         settings: settings,
-        builder: (_) => PlaceholderScreen(
-          title: placeholder.title,
-          icon: placeholder.icon,
+        builder: (_) => AuthGate(
+          authService: authService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => PlaceholderScreen(
+            title: placeholder.title,
+            icon: placeholder.icon,
+          ),
         ),
       );
     }
