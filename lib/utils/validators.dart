@@ -8,6 +8,10 @@ class Validators {
   static const int maxEmailLength = 254;
   static const int maxLocalPartLength = 64;
   static const int maxDomainLabelLength = 63;
+  static const int maxGroupNameLength = 60;
+  static const int maxGroupDescriptionLength = 250;
+  static const int maxExpenseTitleLength = 80;
+  static const int maxExpenseDescriptionLength = 300;
 
   static final RegExp _whitespaceRegex = RegExp(r'\s');
   static final RegExp _localPartPattern = RegExp(
@@ -140,6 +144,68 @@ class Validators {
     }
     if (text != original) {
       return 'Passwords do not match.';
+    }
+    return null;
+  }
+
+  /// Validates that a group name is non-empty after trimming and within length limits.
+  static String? groupName(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return 'Please enter a group name.';
+    }
+    if (trimmed.length > maxGroupNameLength) {
+      return 'Group name must be $maxGroupNameLength characters or fewer.';
+    }
+    return null;
+  }
+
+  /// Validates an optional group description's maximum length.
+  static String? groupDescription(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.length > maxGroupDescriptionLength) {
+      return 'Description must be $maxGroupDescriptionLength characters or fewer.';
+    }
+    return null;
+  }
+
+  /// Validates that an expense title is non-empty after trimming and within length limits.
+  static String? expenseTitle(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return 'Please enter an expense title.';
+    }
+    if (trimmed.length > maxExpenseTitleLength) {
+      return 'Expense title must be $maxExpenseTitleLength characters or fewer.';
+    }
+    return null;
+  }
+
+  /// Validates an optional expense description's maximum length.
+  static String? expenseDescription(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.length > maxExpenseDescriptionLength) {
+      return 'Description must be $maxExpenseDescriptionLength characters or fewer.';
+    }
+    return null;
+  }
+
+  /// Validates that an expense amount is a positive number with at most 2 decimal places.
+  static String? expenseAmount(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return 'Please enter an amount.';
+    }
+    final parsed = double.tryParse(trimmed);
+    if (parsed == null || !parsed.isFinite) {
+      return 'Please enter a valid number.';
+    }
+    if (parsed <= 0) {
+      return 'Amount must be greater than zero.';
+    }
+    final parts = trimmed.split('.');
+    if (parts.length == 2 && parts[1].length > 2) {
+      return 'Amount can have at most 2 decimal places.';
     }
     return null;
   }

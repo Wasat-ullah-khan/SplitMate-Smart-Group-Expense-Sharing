@@ -20,6 +20,9 @@ class CustomTextField extends StatelessWidget {
     this.autofillHints,
     this.onChanged,
     this.onFieldSubmitted,
+    this.maxLines = 1,
+    this.minLines,
+    this.maxLength,
   });
 
   final String label;
@@ -38,6 +41,9 @@ class CustomTextField extends StatelessWidget {
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onFieldSubmitted;
+  final int? maxLines;
+  final int? minLines;
+  final int? maxLength;
 
   @override
   Widget build(BuildContext context) {
@@ -54,11 +60,16 @@ class CustomTextField extends StatelessWidget {
       autofillHints: autofillHints,
       onChanged: onChanged,
       onFieldSubmitted: onFieldSubmitted,
-      textAlignVertical: TextAlignVertical.center,
-      maxLines: 1,
+      textAlignVertical: maxLines == 1
+          ? TextAlignVertical.center
+          : TextAlignVertical.top,
+      maxLines: maxLines,
+      minLines: minLines,
+      maxLength: maxLength,
       decoration: InputDecoration(
         labelText: label,
         hintText: hintText,
+        alignLabelWithHint: maxLines != 1,
         prefixIcon: prefixIcon != null
             ? Icon(prefixIcon, size: 20)
             : null,

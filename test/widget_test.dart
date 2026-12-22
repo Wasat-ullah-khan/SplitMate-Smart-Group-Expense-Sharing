@@ -4,8 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:splitmate/app.dart';
+import 'package:splitmate/models/user_profile.dart';
 import 'package:splitmate/navigation/app_routes.dart';
 import 'package:splitmate/services/auth_service.dart';
+import 'package:splitmate/services/firestore_service.dart';
 import 'package:splitmate/theme/theme_controller.dart';
 
 class _TestUser implements User {
@@ -102,11 +104,54 @@ class _FakeAuthService extends AuthService {
   }
 }
 
+class _FakeFirestoreService extends FirestoreService {
+  final Map<String, UserProfile> profiles = {};
+
+  FirestoreServiceException? errorOnCreate;
+  FirestoreServiceException? errorOnGet;
+  Completer<UserProfile?>? getCompleter;
+
+  String? lastCreatedUid;
+  String? lastCreatedDisplayName;
+  String? lastCreatedEmail;
+
+  @override
+  Future<void> createUserProfile({
+    required String uid,
+    required String displayName,
+    required String email,
+  }) async {
+    if (errorOnCreate != null) throw errorOnCreate!;
+    lastCreatedUid = uid;
+    lastCreatedDisplayName = displayName.trim();
+    lastCreatedEmail = email.trim().toLowerCase();
+    profiles.putIfAbsent(
+      uid,
+      () => UserProfile(
+        uid: uid,
+        displayName: displayName.trim(),
+        email: email.trim().toLowerCase(),
+      ),
+    );
+  }
+
+  @override
+  Future<UserProfile?> getUserProfile(String uid) async {
+    if (getCompleter != null) {
+      return getCompleter!.future;
+    }
+    if (errorOnGet != null) throw errorOnGet!;
+    return profiles[uid];
+  }
+}
+
 void main() {
   late _FakeAuthService fakeAuth;
+  late _FakeFirestoreService fakeFirestore;
 
   setUp(() {
     fakeAuth = _FakeAuthService();
+    fakeFirestore = _FakeFirestoreService();
   });
 
   tearDown(() {
@@ -120,6 +165,7 @@ void main() {
     await tester.pumpWidget(
       SplitMateApp(
         authService: fakeAuth,
+        firestoreService: fakeFirestore,
         themeController: themeController,
       ),
     );
@@ -293,7 +339,118 @@ void main() {
 
     expect(fakeAuth.lastRegisteredName, 'Sara Ahmed');
     expect(fakeAuth.lastRegisteredEmail, 'sara@example.com');
+    expect(fakeFirestore.lastCreatedUid, 'uid-1');
+    expect(fakeFirestore.lastCreatedDisplayName, 'Sara Ahmed');
+    expect(fakeFirestore.lastCreatedEmail, 'sara@example.com');
     expect(find.text('Welcome, Sara Ahmed'), findsOneWidget);
+  });
+
+  testWidgets('Registration shows error when Firestore profile creation fails',
+      (WidgetTester tester) async {
+    fakeFirestore.errorOnCreate = const FirestoreServiceException(
+      'Database unavailable.',
+      code: 'unavailable',
+    );
+    await pumpApp(tester);
+
+    final createBtn = find.text('Create Account');
+    await tester.ensureVisible(createBtn);
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    const strongPassword = r'M9#kP2!vQ7$xL4@n';
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Full Name'),
+      'Sara Ahmed',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Address'),
+      'sara@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      strongPassword,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Confirm Password'),
+      strongPassword,
+    );
+    await tester.pumpAndSettle();
+
+    final submitCreateBtn =
+        find.widgetWithText(ElevatedButton, 'Create Account');
+    await tester.ensureVisible(submitCreateBtn);
+    await tester.tap(submitCreateBtn);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining(
+        'Your account was created, but we could not save your profile: Database unavailable.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Dashboard shows loading state then displays Firestore profile',
+      (WidgetTester tester) async {
+    final user = _TestUser(
+      uid: 'uid-1',
+      email: 'auth@example.com',
+      displayName: 'Auth Fallback',
+    );
+    fakeAuth = _FakeAuthService(initialUser: user);
+    fakeFirestore.getCompleter = Completer<UserProfile?>();
+
+    await tester.pumpWidget(
+      SplitMateApp(
+        authService: fakeAuth,
+        firestoreService: fakeFirestore,
+      ),
+    );
+    fakeAuth.emitUser(user);
+    await tester.pump();
+
+    expect(find.text('Loading your profile...'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    fakeFirestore.getCompleter!.complete(
+      const UserProfile(
+        uid: 'uid-1',
+        displayName: 'Firestore Name',
+        email: 'firestore@example.com',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Welcome, Firestore Name'), findsOneWidget);
+    expect(find.text('firestore@example.com'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Dashboard shows error message and falls back to Auth user info on failure',
+      (WidgetTester tester) async {
+    final user = _TestUser(
+      uid: 'uid-1',
+      email: 'fallback@example.com',
+      displayName: 'Fallback User',
+    );
+    fakeAuth = _FakeAuthService(initialUser: user);
+    fakeFirestore.errorOnGet = const FirestoreServiceException(
+      'The database service is temporarily unavailable. Please try again.',
+      code: 'unavailable',
+    );
+
+    await pumpApp(tester);
+
+    expect(find.text('Welcome, Fallback User'), findsOneWidget);
+    expect(find.text('fallback@example.com'), findsOneWidget);
+    expect(
+      find.text(
+        'The database service is temporarily unavailable. Please try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Retry Loading Profile'), findsOneWidget);
   });
 
   testWidgets('Forgot Password sends reset email and shows confirmation',

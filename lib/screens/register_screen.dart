@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../navigation/app_routes.dart';
 import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import '../utils/password_strength.dart';
 import '../utils/validators.dart';
 import '../widgets/auth_status_banner.dart';
@@ -15,10 +16,12 @@ class RegisterScreen extends StatefulWidget {
   const RegisterScreen({
     super.key,
     required this.authService,
+    required this.firestoreService,
     required this.onToggleTheme,
   });
 
   final AuthService authService;
+  final FirestoreService firestoreService;
   final VoidCallback onToggleTheme;
 
   @override
@@ -84,17 +87,43 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     try {
-      await widget.authService.registerWithEmailAndPassword(
-        fullName: _fullNameController.text,
-        email: Validators.normalizeEmail(_emailController.text),
+      final normalizedEmail = Validators.normalizeEmail(_emailController.text);
+      final trimmedName = _fullNameController.text.trim();
+
+      final user = await widget.authService.registerWithEmailAndPassword(
+        fullName: trimmedName,
+        email: normalizedEmail,
         password: _passwordController.text,
       );
+
+      if (user == null) {
+        if (!mounted) return;
+        setState(() {
+          _errorMessage = 'Could not create your account. Please try again.';
+          _isLoading = false;
+        });
+        return;
+      }
+
+      await widget.firestoreService.createUserProfile(
+        uid: user.uid,
+        displayName: trimmedName,
+        email: normalizedEmail,
+      );
+
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() {
         _errorMessage = e.message;
+        _isLoading = false;
+      });
+    } on FirestoreServiceException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage =
+            'Your account was created, but we could not save your profile: ${e.message}';
         _isLoading = false;
       });
     } catch (_) {
