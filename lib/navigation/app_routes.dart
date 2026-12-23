@@ -10,6 +10,7 @@ import '../screens/edit_group_screen.dart';
 import '../screens/expense_details_screen.dart';
 import '../screens/expense_history_screen.dart';
 import '../screens/forgot_password_screen.dart';
+import '../screens/group_balances_screen.dart';
 import '../screens/group_details_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/my_groups_screen.dart';
@@ -61,6 +62,7 @@ class AppRoutes {
   static const String addExpense = '/groups/expenses/add';
   static const String expenseDetails = '/groups/expenses/details';
   static const String editExpense = '/groups/expenses/edit';
+  static const String groupBalances = '/groups/balances';
   static const String expenses = '/expenses';
   static const String settlements = '/settlements';
   static const String reports = '/reports';
@@ -90,6 +92,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => DashboardScreen(
             authService: authService,
@@ -105,6 +108,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => LoginScreen(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
         ),
       );
@@ -136,6 +140,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => MyGroupsScreen(
             authService: authService,
@@ -151,6 +156,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => CreateGroupScreen(
             groupService: groupService,
@@ -178,6 +184,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => GroupDetailsScreen(
             groupId: groupId,
@@ -210,6 +217,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => EditGroupScreen(
             groupId: groupId,
@@ -237,6 +245,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => ExpenseHistoryScreen(
             group: args,
@@ -267,6 +276,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => AddExpenseScreen(
             group: parsedArgs.group,
@@ -296,6 +306,7 @@ class AppRoutes {
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => ExpenseDetailsScreen(
             group: args.group,
@@ -310,12 +321,46 @@ class AppRoutes {
       );
     }
 
+    if (settings.name == groupBalances) {
+      final args = settings.arguments;
+      final group = args is Group ? args : null;
+      final groupId = args is Group ? args.id : (args is String ? args : '');
+      if (groupId.trim().isEmpty) {
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const PlaceholderScreen(
+            title: 'Group Not Found',
+            icon: Icons.error_outline_rounded,
+            subtitle: 'No valid group was specified.',
+          ),
+        );
+      }
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => GroupBalancesScreen(
+            groupId: groupId,
+            initialGroup: group,
+            authService: authService,
+            firestoreService: firestoreService,
+            groupService: groupService,
+            expenseService: expenseService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
     final placeholder = _protectedPlaceholders[settings.name];
     if (placeholder != null) {
       return MaterialPageRoute<void>(
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
+          firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => PlaceholderScreen(
             title: placeholder.title,

@@ -105,10 +105,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return;
       }
 
-      await widget.firestoreService.createUserProfile(
-        uid: user.uid,
-        displayName: trimmedName,
-        email: normalizedEmail,
+      await widget.firestoreService.ensureUserProfileExists(
+        user: user,
+        fallbackDisplayName: trimmedName,
+        fallbackEmail: normalizedEmail,
       );
 
       if (!mounted) return;

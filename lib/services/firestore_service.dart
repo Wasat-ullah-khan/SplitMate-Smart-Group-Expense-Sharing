@@ -69,6 +69,58 @@ class FirestoreService {
     }
   }
 
+  /// Ensures a Firestore user profile exists at `users/{uid}` for the given
+  /// authenticated Firebase [user].
+  ///
+  /// - If `users/{uid}` already exists, returns it without overwriting any field.
+  /// - If it does not exist, creates it using available Firebase Auth fields
+  ///   with server timestamps (never storing passwords).
+  /// - Missing display names are stored safely as an empty string instead of
+  ///   inventing a fake name.
+  Future<UserProfile> ensureUserProfileExists({
+    required dynamic user,
+    String? fallbackDisplayName,
+    String? fallbackEmail,
+  }) async {
+    final trimmedUid = (user.uid as String).trim();
+    if (trimmedUid.isEmpty) {
+      throw const FirestoreServiceException(
+        'Cannot synchronize a profile without a valid user ID.',
+        code: 'invalid-argument',
+      );
+    }
+
+    final existing = await getUserProfile(trimmedUid);
+    if (existing != null) {
+      return existing;
+    }
+
+    final authDisplayName = ((user.displayName as String?) ?? '').trim();
+    final resolvedDisplayName = authDisplayName.isNotEmpty
+        ? authDisplayName
+        : (fallbackDisplayName ?? '').trim();
+
+    final authEmail = ((user.email as String?) ?? '').trim();
+    final rawEmail = authEmail.isNotEmpty
+        ? authEmail
+        : (fallbackEmail ?? '').trim();
+    final normalizedEmail = Validators.normalizeEmail(rawEmail);
+
+    await createUserProfile(
+      uid: trimmedUid,
+      displayName: resolvedDisplayName,
+      email: normalizedEmail,
+    );
+
+    final created = await getUserProfile(trimmedUid);
+    return created ??
+        UserProfile(
+          uid: trimmedUid,
+          displayName: resolvedDisplayName,
+          email: normalizedEmail,
+        );
+  }
+
   /// Fetches a user profile from `users/{uid}`, returning `null` if not found.
   Future<UserProfile?> getUserProfile(String uid) async {
     final trimmedUid = uid.trim();

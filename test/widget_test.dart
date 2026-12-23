@@ -410,7 +410,7 @@ void main() {
     fakeAuth.emitUser(user);
     await tester.pump();
 
-    expect(find.text('Loading your profile...'), findsOneWidget);
+    expect(find.text('Syncing your profile...'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     fakeFirestore.getCompleter!.complete(
@@ -427,7 +427,7 @@ void main() {
   });
 
   testWidgets(
-      'Dashboard shows error message and falls back to Auth user info on failure',
+      'AuthGate shows error message with Retry and Sign Out when profile sync fails',
       (WidgetTester tester) async {
     final user = _TestUser(
       uid: 'uid-1',
@@ -442,15 +442,15 @@ void main() {
 
     await pumpApp(tester);
 
-    expect(find.text('Welcome, Fallback User'), findsOneWidget);
-    expect(find.text('fallback@example.com'), findsOneWidget);
     expect(
       find.text(
         'The database service is temporarily unavailable. Please try again.',
       ),
       findsOneWidget,
     );
-    expect(find.text('Retry Loading Profile'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Sign Out'), findsOneWidget);
+    expect(find.text('Welcome, Fallback User'), findsNothing);
   });
 
   testWidgets('Forgot Password sends reset email and shows confirmation',

@@ -227,6 +227,16 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     }
   }
 
+  Future<void> _handleViewBalances() async {
+    final group = _group;
+    if (group == null) return;
+
+    await Navigator.of(context).pushNamed(
+      AppRoutes.groupBalances,
+      arguments: group.id,
+    );
+  }
+
   Future<void> _showAddMemberDialog() async {
     final group = _group;
     if (group == null || _isDeleting || _removingMemberUid != null) return;
@@ -698,6 +708,13 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                           icon: Icons.receipt_long_outlined,
                           isOutlined: true,
                           onPressed: _isDeleting ? null : _handleViewExpenses,
+                        ),
+                        const SizedBox(height: 12),
+                        CustomButton(
+                          label: 'View Balances',
+                          icon: Icons.account_balance_wallet_outlined,
+                          isOutlined: true,
+                          onPressed: _isDeleting ? null : _handleViewBalances,
                         ),
                       ],
                     ),

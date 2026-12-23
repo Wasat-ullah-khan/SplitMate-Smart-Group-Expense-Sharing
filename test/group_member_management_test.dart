@@ -182,6 +182,20 @@ class _FakeFirestoreService extends FirestoreService {
   String? lastSearchedEmail;
 
   @override
+  Future<void> createUserProfile({
+    required String uid,
+    required String displayName,
+    required String email,
+  }) async {
+    if (profiles.containsKey(uid)) return;
+    profiles[uid] = UserProfile(
+      uid: uid,
+      displayName: displayName,
+      email: email.trim().toLowerCase(),
+    );
+  }
+
+  @override
   Future<UserProfile?> getUserProfile(String uid) async {
     final error = getErrors[uid];
     if (error != null) throw error;
