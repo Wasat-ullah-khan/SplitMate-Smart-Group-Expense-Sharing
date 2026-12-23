@@ -12,6 +12,10 @@ import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../services/group_service.dart';
 import '../services/settlement_service.dart';
+import '../theme/app_radii.dart';
+import '../theme/app_semantic_colors.dart';
+import '../theme/app_text_styles.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -233,7 +237,15 @@ class _GroupBalancesScreenState extends State<GroupBalancesScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'Balances',
+        showBackButton: true,
+        showDrawerButton: true,
         onToggleTheme: widget.onToggleTheme,
+      ),
+      endDrawer: AppNavigationDrawer(
+        currentDestination: AppDrawerDestination.groups,
+        isChildScreen: true,
+        authService: widget.authService,
+        firestoreService: widget.firestoreService,
       ),
       body: SafeArea(
         child: _buildBody(context),
@@ -479,79 +491,134 @@ class _GroupSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final semantic = context.semanticColors;
     final outstanding = summary.outstandingMemberCount;
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: semantic.heroBackground,
+              border: Border(
+                bottom: BorderSide(color: semantic.heroBorder),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.account_balance_wallet_outlined,
-                    color: colorScheme.primary,
-                    size: 26,
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: semantic.brandTeal.withValues(alpha: 0.2),
+                        borderRadius: AppRadii.mdAll,
+                      ),
+                      child: Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: semantic.heroForeground,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            group.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              color: semantic.heroForeground,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Group Summary',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: semantic.heroMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: semantic.heroForeground.withValues(alpha: 0.12),
+                        borderRadius: AppRadii.pillAll,
+                        border: Border.all(
+                          color: semantic.heroForeground.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Text(
+                        summary.currencyCode.toUpperCase(),
+                        style: AppTextStyles.statusBadge(
+                          semantic.heroForeground,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Total Group Expenses',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: semantic.heroMuted,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.3,
                   ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        group.name,
-                        style: theme.textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Group Summary',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ],
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    formatAmount(summary.totalExpenses, summary.currencyCode),
+                    style: AppTextStyles.amountHero(semantic.heroForeground),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 18),
-            const Divider(height: 1),
-            const SizedBox(height: 16),
-            _SummaryStatRow(
-              icon: Icons.payments_outlined,
-              label: 'Total Group Expenses',
-              value: formatAmount(summary.totalExpenses, summary.currencyCode),
-              highlight: true,
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _SummaryStatRow(
+                  icon: Icons.currency_exchange_rounded,
+                  label: 'Currency',
+                  value: currencyDisplayLabel(summary.currencyCode),
+                ),
+                const SizedBox(height: 12),
+                _SummaryStatRow(
+                  icon: Icons.people_outline_rounded,
+                  label: 'Members with Outstanding Balances',
+                  value:
+                      '$outstanding ${outstanding == 1 ? 'member' : 'members'}',
+                ),
+                if (expenseCount == 0) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    'No expenses have been recorded in this group yet.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 12),
-            _SummaryStatRow(
-              icon: Icons.currency_exchange_rounded,
-              label: 'Currency',
-              value: currencyDisplayLabel(summary.currencyCode),
-            ),
-            const SizedBox(height: 12),
-            _SummaryStatRow(
-              icon: Icons.people_outline_rounded,
-              label: 'Members with Outstanding Balances',
-              value:
-                  '$outstanding ${outstanding == 1 ? 'member' : 'members'}',
-            ),
-            if (expenseCount == 0) ...[
-              const SizedBox(height: 14),
-              Text(
-                'No expenses have been recorded in this group yet.',
-                style: theme.textTheme.bodyMedium,
-              ),
-            ],
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -562,13 +629,11 @@ class _SummaryStatRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
-    this.highlight = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
-  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
@@ -586,14 +651,7 @@ class _SummaryStatRow extends StatelessWidget {
             children: [
               Text(label, style: theme.textTheme.bodyMedium),
               const SizedBox(height: 2),
-              Text(
-                value,
-                style: highlight
-                    ? theme.textTheme.titleLarge?.copyWith(
-                        color: colorScheme.primary,
-                      )
-                    : theme.textTheme.bodyLarge,
-              ),
+              Text(value, style: theme.textTheme.bodyLarge),
             ],
           ),
         ),
@@ -899,17 +957,17 @@ class _MemberBalanceRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
-                          displayName,
-                          style: theme.textTheme.titleMedium,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      Text(
+                        displayName,
+                        style: theme.textTheme.titleMedium,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      if (isAdmin) ...[
-                        const SizedBox(width: 6),
+                      if (isAdmin)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -927,7 +985,6 @@ class _MemberBalanceRow extends StatelessWidget {
                             ),
                           ),
                         ),
-                      ],
                     ],
                   ),
                   if (email != null) ...[

@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../models/group.dart';
 import '../navigation/app_routes.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import '../services/group_service.dart';
 import '../utils/validators.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -14,10 +17,14 @@ class CreateGroupScreen extends StatefulWidget {
   const CreateGroupScreen({
     super.key,
     required this.groupService,
+    this.authService,
+    this.firestoreService,
     this.onToggleTheme,
   });
 
   final GroupService groupService;
+  final AuthService? authService;
+  final FirestoreService? firestoreService;
   final VoidCallback? onToggleTheme;
 
   @override
@@ -91,8 +98,18 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'Create Group',
+        showBackButton: true,
+        showDrawerButton: widget.authService != null,
         onToggleTheme: widget.onToggleTheme,
       ),
+      endDrawer: widget.authService == null
+          ? null
+          : AppNavigationDrawer(
+              currentDestination: AppDrawerDestination.groups,
+              isChildScreen: true,
+              authService: widget.authService!,
+              firestoreService: widget.firestoreService,
+            ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

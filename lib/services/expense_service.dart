@@ -1,10 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../models/app_notification.dart';
 import '../models/expense.dart';
 import '../models/group.dart';
+import '../models/group_activity.dart';
 import '../utils/validators.dart';
+import 'activity_service.dart';
 import 'group_service.dart';
+import 'notification_service.dart';
 
 /// Exception thrown by [ExpenseService] containing a user-friendly message.
 class ExpenseServiceException implements Exception {
@@ -24,10 +28,14 @@ class ExpenseService {
     FirebaseFirestore? firestore,
     FirebaseAuth? firebaseAuth,
     GroupService? groupService,
+    ActivityService? activityService,
+    NotificationService? notificationService,
   })  : _firestore = firestore,
         _firebaseAuth = firebaseAuth,
         _groupService = groupService ??
-            GroupService(firestore: firestore, firebaseAuth: firebaseAuth);
+            GroupService(firestore: firestore, firebaseAuth: firebaseAuth),
+        _activityService = activityService,
+        _notificationService = notificationService;
 
   /// Subcollection name under each group document.
   static const String expensesSubcollection = 'expenses';
@@ -35,6 +43,8 @@ class ExpenseService {
   final FirebaseFirestore? _firestore;
   final FirebaseAuth? _firebaseAuth;
   final GroupService _groupService;
+  final ActivityService? _activityService;
+  final NotificationService? _notificationService;
 
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
   FirebaseAuth get _auth => _firebaseAuth ?? FirebaseAuth.instance;
@@ -278,7 +288,76 @@ class ExpenseService {
       final batch = _db.batch();
       batch.set(docRef, expense.toCreateMap());
       batch.update(_groupDoc(group.id), _revisionBumpFields());
+      final activityService = _activityService;
+      final notificationService = _notificationService;
+      String? actorName;
+      GroupActivity? activity;
+      if (activityService != null) {
+        actorName =
+            await activityService.resolveActorDisplayName(actorUid: uid);
+        final activityRef = activityService.newActivityDoc(group.id);
+        activity = activityService.buildActivity(
+          activityId: activityRef.id,
+          groupId: group.id,
+          actorUid: uid,
+          actorDisplayName: actorName,
+          actionType: ActivityActionType.expenseAdded,
+          targetType: ActivityTargetType.expense,
+          targetId: expense.id,
+          description: GroupActivity.buildDescription(
+            actionType: ActivityActionType.expenseAdded,
+            actorDisplayName: actorName,
+            subjectName: expense.title,
+            formattedAmount: formatAmount(expense.amount, expense.currencyCode),
+          ),
+        );
+        batch.set(activityRef, activity.toCreateMap());
+      }
+      final recipients = NotificationService.resolveRecipients(
+        candidateUids: <String>[...group.memberIds, group.createdBy],
+        actorUid: uid,
+      );
+      final stageInline = notificationService != null &&
+          recipients.length <= NotificationService.maxAtomicRecipients;
+      String? resolvedActorName = actorName;
+      if (notificationService != null) {
+        resolvedActorName ??=
+            await notificationService.resolveActorDisplayName(actorUid: uid);
+        if (stageInline) {
+          notificationService.stageNotificationsInBatch(
+            batch: batch,
+            recipientUids: recipients,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: group.id,
+            groupName: group.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.expenseAdded,
+            title: NotificationType.expenseAdded.defaultTitle,
+            message:
+                '$resolvedActorName added "${expense.title}" (${formatAmount(expense.amount, expense.currencyCode)}) in "${group.name}".',
+            targetType: ActivityTargetType.expense,
+            targetId: expense.id,
+          );
+        }
+      }
       await batch.commit();
+      if (notificationService != null && !stageInline) {
+        await notificationService.createNotificationsChunked(
+          recipientUids: recipients,
+          actorUid: uid,
+          actorDisplayName: resolvedActorName ?? 'Member',
+          groupId: group.id,
+          groupName: group.name,
+          activityId: activity?.activityId,
+          notificationType: NotificationType.expenseAdded,
+          title: NotificationType.expenseAdded.defaultTitle,
+          message:
+              '${resolvedActorName ?? 'Member'} added "${expense.title}" (${formatAmount(expense.amount, expense.currencyCode)}) in "${group.name}".',
+          targetType: ActivityTargetType.expense,
+          targetId: expense.id,
+        );
+      }
       return expense;
     } on FirebaseException catch (e) {
       throw ExpenseServiceException(mapExpenseError(e), code: e.code);
@@ -483,7 +562,76 @@ class ExpenseService {
         'updatedAt': FieldValue.serverTimestamp(),
       });
       batch.update(_groupDoc(group.id), _revisionBumpFields());
+      final activityService = _activityService;
+      final notificationService = _notificationService;
+      String? actorName;
+      GroupActivity? activity;
+      if (activityService != null) {
+        actorName =
+            await activityService.resolveActorDisplayName(actorUid: uid);
+        final activityRef = activityService.newActivityDoc(group.id);
+        activity = activityService.buildActivity(
+          activityId: activityRef.id,
+          groupId: group.id,
+          actorUid: uid,
+          actorDisplayName: actorName,
+          actionType: ActivityActionType.expenseUpdated,
+          targetType: ActivityTargetType.expense,
+          targetId: existing.id,
+          description: GroupActivity.buildDescription(
+            actionType: ActivityActionType.expenseUpdated,
+            actorDisplayName: actorName,
+            subjectName: payload.title,
+            formattedAmount: formatAmount(payload.amount, group.currencyCode),
+          ),
+        );
+        batch.set(activityRef, activity.toCreateMap());
+      }
+      final recipients = NotificationService.resolveRecipients(
+        candidateUids: <String>[...group.memberIds, group.createdBy],
+        actorUid: uid,
+      );
+      final stageInline = notificationService != null &&
+          recipients.length <= NotificationService.maxAtomicRecipients;
+      String? resolvedActorName = actorName;
+      if (notificationService != null) {
+        resolvedActorName ??=
+            await notificationService.resolveActorDisplayName(actorUid: uid);
+        if (stageInline) {
+          notificationService.stageNotificationsInBatch(
+            batch: batch,
+            recipientUids: recipients,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: group.id,
+            groupName: group.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.expenseUpdated,
+            title: NotificationType.expenseUpdated.defaultTitle,
+            message:
+                '$resolvedActorName updated "${payload.title}" (${formatAmount(payload.amount, group.currencyCode)}) in "${group.name}".',
+            targetType: ActivityTargetType.expense,
+            targetId: existing.id,
+          );
+        }
+      }
       await batch.commit();
+      if (notificationService != null && !stageInline) {
+        await notificationService.createNotificationsChunked(
+          recipientUids: recipients,
+          actorUid: uid,
+          actorDisplayName: resolvedActorName ?? 'Member',
+          groupId: group.id,
+          groupName: group.name,
+          activityId: activity?.activityId,
+          notificationType: NotificationType.expenseUpdated,
+          title: NotificationType.expenseUpdated.defaultTitle,
+          message:
+              '${resolvedActorName ?? 'Member'} updated "${payload.title}" (${formatAmount(payload.amount, group.currencyCode)}) in "${group.name}".',
+          targetType: ActivityTargetType.expense,
+          targetId: existing.id,
+        );
+      }
 
       return existing.copyWith(
         title: payload.title,
@@ -548,7 +696,75 @@ class ExpenseService {
       final batch = _db.batch();
       batch.delete(docRef);
       batch.update(_groupDoc(group.id), _revisionBumpFields());
+      final activityService = _activityService;
+      final notificationService = _notificationService;
+      String? actorName;
+      GroupActivity? activity;
+      if (activityService != null) {
+        actorName =
+            await activityService.resolveActorDisplayName(actorUid: uid);
+        final activityRef = activityService.newActivityDoc(group.id);
+        activity = activityService.buildActivity(
+          activityId: activityRef.id,
+          groupId: group.id,
+          actorUid: uid,
+          actorDisplayName: actorName,
+          actionType: ActivityActionType.expenseDeleted,
+          targetType: ActivityTargetType.expense,
+          targetId: existing.id,
+          description: GroupActivity.buildDescription(
+            actionType: ActivityActionType.expenseDeleted,
+            actorDisplayName: actorName,
+            subjectName: existing.title,
+          ),
+        );
+        batch.set(activityRef, activity.toCreateMap());
+      }
+      final recipients = NotificationService.resolveRecipients(
+        candidateUids: <String>[...group.memberIds, group.createdBy],
+        actorUid: uid,
+      );
+      final stageInline = notificationService != null &&
+          recipients.length <= NotificationService.maxAtomicRecipients;
+      String? resolvedActorName = actorName;
+      if (notificationService != null) {
+        resolvedActorName ??=
+            await notificationService.resolveActorDisplayName(actorUid: uid);
+        if (stageInline) {
+          notificationService.stageNotificationsInBatch(
+            batch: batch,
+            recipientUids: recipients,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: group.id,
+            groupName: group.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.expenseDeleted,
+            title: NotificationType.expenseDeleted.defaultTitle,
+            message:
+                '$resolvedActorName deleted "${existing.title}" in "${group.name}".',
+            targetType: ActivityTargetType.expense,
+            targetId: existing.id,
+          );
+        }
+      }
       await batch.commit();
+      if (notificationService != null && !stageInline) {
+        await notificationService.createNotificationsChunked(
+          recipientUids: recipients,
+          actorUid: uid,
+          actorDisplayName: resolvedActorName ?? 'Member',
+          groupId: group.id,
+          groupName: group.name,
+          activityId: activity?.activityId,
+          notificationType: NotificationType.expenseDeleted,
+          title: NotificationType.expenseDeleted.defaultTitle,
+          message:
+              '${resolvedActorName ?? 'Member'} deleted "${existing.title}" in "${group.name}".',
+          targetType: ActivityTargetType.expense,
+          targetId: existing.id,
+        );
+      }
     } on FirebaseException catch (e) {
       throw ExpenseServiceException(mapExpenseError(e), code: e.code);
     } on ExpenseServiceException {

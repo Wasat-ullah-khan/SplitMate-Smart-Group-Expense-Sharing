@@ -4,11 +4,17 @@ import '../models/expense.dart';
 import '../models/group.dart';
 import '../models/user_profile.dart';
 import '../navigation/app_routes.dart';
+import '../services/activity_service.dart';
 import '../services/auth_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../services/group_service.dart';
+import '../theme/app_radii.dart';
+import '../theme/app_semantic_colors.dart';
+import '../theme/app_text_styles.dart';
 import '../utils/validators.dart';
+import '../widgets/activity_timeline.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -25,6 +31,9 @@ class GroupDetailsScreen extends StatefulWidget {
     required this.firestoreService,
     required this.groupService,
     this.expenseService,
+    this.activityService,
+    this.hasSettlements = false,
+    this.hasInvitations = false,
     this.onToggleTheme,
   });
 
@@ -34,6 +43,9 @@ class GroupDetailsScreen extends StatefulWidget {
   final FirestoreService firestoreService;
   final GroupService groupService;
   final ExpenseService? expenseService;
+  final ActivityService? activityService;
+  final bool hasSettlements;
+  final bool hasInvitations;
   final VoidCallback? onToggleTheme;
 
   @override
@@ -41,6 +53,7 @@ class GroupDetailsScreen extends StatefulWidget {
 }
 
 class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
+  final _membersSectionKey = GlobalKey();
   Group? _group;
   Map<String, UserProfile?> _memberProfiles = {};
   double? _totalExpenses;
@@ -48,6 +61,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   bool _isLoading = true;
   bool _isLoadingMembers = false;
   bool _isDeleting = false;
+  bool _showingActivity = false;
   String? _removingMemberUid;
   String? _errorMessage;
   String? _actionErrorMessage;
@@ -235,6 +249,67 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
       AppRoutes.groupBalances,
       arguments: group.id,
     );
+  }
+
+  Future<void> _handleViewSettlements() async {
+    final group = _group;
+    if (group == null) return;
+
+    await Navigator.of(context).pushNamed(
+      AppRoutes.settlementHistory,
+      arguments: group,
+    );
+  }
+
+  Future<void> _handleOpenSettlementAssistant() async {
+    final group = _group;
+    if (group == null) return;
+
+    await Navigator.of(context).pushNamed(
+      AppRoutes.settlementAssistant,
+      arguments: group,
+    );
+  }
+
+  Future<void> _handleOpenInvitations() async {
+    final group = _group;
+    if (group == null) return;
+
+    await Navigator.of(context).pushNamed(
+      AppRoutes.groupInvitations,
+      arguments: group,
+    );
+    if (mounted) {
+      await _loadGroup();
+    }
+  }
+
+  void _scrollToMembers() {
+    if (_showingActivity) {
+      setState(() {
+        _showingActivity = false;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final targetContext = _membersSectionKey.currentContext;
+        if (targetContext != null) {
+          Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+      return;
+    }
+    final targetContext = _membersSectionKey.currentContext;
+    if (targetContext != null) {
+      Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   Future<void> _showAddMemberDialog() async {
@@ -436,7 +511,15 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'Group Details',
+        showBackButton: true,
+        showDrawerButton: true,
         onToggleTheme: widget.onToggleTheme,
+      ),
+      endDrawer: AppNavigationDrawer(
+        currentDestination: AppDrawerDestination.groups,
+        isChildScreen: true,
+        authService: widget.authService,
+        firestoreService: widget.firestoreService,
       ),
       body: SafeArea(
         child: _buildBody(theme, colorScheme, group, isCreator),
@@ -503,25 +586,113 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 AuthStatusBanner(message: _actionErrorMessage!, isError: true),
                 const SizedBox(height: 12),
               ],
+              // Group-specific navigation (implemented sections only)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('Overview'),
+                    selected: !_showingActivity,
+                    onSelected: (_) {
+                      setState(() {
+                        _showingActivity = false;
+                      });
+                    },
+                  ),
+                  if (widget.expenseService != null) ...[
+                    ActionChip(
+                      avatar: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: const Text('Expenses'),
+                      onPressed: _isDeleting ? null : _handleViewExpenses,
+                    ),
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.account_balance_wallet_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('Balances'),
+                      onPressed: _isDeleting ? null : _handleViewBalances,
+                    ),
+                  ],
+                  if (widget.hasSettlements)
+                    ActionChip(
+                      avatar: const Icon(Icons.handshake_outlined, size: 18),
+                      label: const Text('Settlements'),
+                      onPressed: _isDeleting ? null : _handleViewSettlements,
+                    ),
+                  if (widget.hasSettlements && widget.expenseService != null)
+                    ActionChip(
+                      avatar: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                      label: const Text('Settle Up'),
+                      onPressed:
+                          _isDeleting ? null : _handleOpenSettlementAssistant,
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.people_outline_rounded, size: 18),
+                    label: const Text('Members'),
+                    onPressed: _scrollToMembers,
+                  ),
+                  if (isCreator && widget.hasInvitations)
+                    ActionChip(
+                      avatar: const Icon(Icons.link_rounded, size: 18),
+                      label: const Text('Invites'),
+                      onPressed: _isDeleting ? null : _handleOpenInvitations,
+                    ),
+                  if (widget.activityService != null)
+                    ChoiceChip(
+                      avatar: const Icon(Icons.history_rounded, size: 18),
+                      label: const Text('Activity'),
+                      selected: _showingActivity,
+                      onSelected: (_) {
+                        setState(() {
+                          _showingActivity = true;
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (_showingActivity && widget.activityService != null)
+                GroupActivityTimeline(
+                  group: group,
+                  activityService: widget.activityService!,
+                  isInsideGroupDetails: true,
+                  hasSettlements: widget.hasSettlements,
+                )
+              else ...[
               // Group Information section
               Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: context.semanticColors.heroBackground,
+                        border: Border(
+                          bottom: BorderSide(
+                            color: context.semanticColors.heroBorder,
+                          ),
+                        ),
+                      ),
+                      child: Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: colorScheme.primary.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              Icons.group_outlined,
-                              color: colorScheme.primary,
-                              size: 28,
+                          Hero(
+                            tag: 'group-icon-${group.id}',
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: context.semanticColors.brandTeal
+                                    .withValues(alpha: 0.22),
+                                borderRadius: AppRadii.mdAll,
+                              ),
+                              child: Icon(
+                                Icons.group_outlined,
+                                color: context.semanticColors.heroForeground,
+                                size: 26,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 14),
@@ -531,47 +702,90 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                               children: [
                                 Text(
                                   group.name,
-                                  style: theme.textTheme.headlineMedium,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style:
+                                      theme.textTheme.headlineMedium?.copyWith(
+                                    color:
+                                        context.semanticColors.heroForeground,
+                                  ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   'Group Information',
-                                  style: theme.textTheme.bodyMedium,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: context.semanticColors.heroMuted,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: context.semanticColors.heroForeground
+                                  .withValues(alpha: 0.12),
+                              borderRadius: AppRadii.pillAll,
+                              border: Border.all(
+                                color: context.semanticColors.heroForeground
+                                    .withValues(alpha: 0.22),
+                              ),
+                            ),
+                            child: Text(
+                              group.currencyCode.toUpperCase(),
+                              style: AppTextStyles.statusBadge(
+                                context.semanticColors.heroForeground,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 20),
-                      const Divider(height: 1),
-                      const SizedBox(height: 16),
-                      _InfoRow(
-                        icon: Icons.notes_rounded,
-                        label: 'Description',
-                        value: group.description.isNotEmpty
-                            ? group.description
-                            : 'No description provided.',
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _InfoRow(
+                            icon: Icons.notes_rounded,
+                            label: 'Description',
+                            value: group.description.isNotEmpty
+                                ? group.description
+                                : 'No description provided.',
+                          ),
+                          const SizedBox(height: 14),
+                          _InfoRow(
+                            icon: Icons.currency_exchange_rounded,
+                            label: 'Currency',
+                            value: currencyDisplayLabel(group.currencyCode),
+                          ),
+                          const SizedBox(height: 14),
+                          _InfoRow(
+                            icon: Icons.calendar_today_outlined,
+                            label: 'Created',
+                            value: _formatDate(group.createdAt),
+                          ),
+                          const SizedBox(height: 14),
+                          _InfoRow(
+                            icon: Icons.tag_rounded,
+                            label: 'Group ID',
+                            value: group.id,
+                            selectable: true,
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 14),
-                      _InfoRow(
-                        icon: Icons.currency_exchange_rounded,
-                        label: 'Currency',
-                        value: currencyDisplayLabel(group.currencyCode),
-                      ),
-                      const SizedBox(height: 14),
-                      _InfoRow(
-                        icon: Icons.calendar_today_outlined,
-                        label: 'Created',
-                        value: _formatDate(group.createdAt),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
               // Members section
               Card(
+                key: _membersSectionKey,
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -716,6 +930,16 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                           isOutlined: true,
                           onPressed: _isDeleting ? null : _handleViewBalances,
                         ),
+                        if (widget.hasSettlements) ...[
+                          const SizedBox(height: 12),
+                          CustomButton(
+                            label: 'View Settlements',
+                            icon: Icons.handshake_outlined,
+                            isOutlined: true,
+                            onPressed:
+                                _isDeleting ? null : _handleViewSettlements,
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -766,6 +990,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                   ),
                 ),
               ],
+              ],
             ],
           ),
         ),
@@ -779,11 +1004,13 @@ class _InfoRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.selectable = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final bool selectable;
 
   @override
   Widget build(BuildContext context) {
@@ -799,7 +1026,9 @@ class _InfoRow extends StatelessWidget {
             children: [
               Text(label, style: theme.textTheme.bodyMedium),
               const SizedBox(height: 2),
-              Text(value, style: theme.textTheme.bodyLarge),
+              selectable
+                  ? SelectableText(value, style: theme.textTheme.bodyLarge)
+                  : Text(value, style: theme.textTheme.bodyLarge),
             ],
           ),
         ),

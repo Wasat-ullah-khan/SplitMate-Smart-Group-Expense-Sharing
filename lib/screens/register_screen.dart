@@ -10,6 +10,7 @@ import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_text_field.dart';
 import '../widgets/password_strength_indicator.dart';
+import '../widgets/splitmate_logo.dart';
 
 /// Registration screen for creating a new SplitMate account with Firebase Auth.
 class RegisterScreen extends StatefulWidget {
@@ -138,7 +139,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final strengthResult = _passwordStrength;
 
     return Scaffold(
@@ -162,20 +162,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Container(
-                          width: 60,
-                          height: 60,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: colorScheme.primary.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.person_add_alt_1_rounded,
-                            size: 30,
-                            color: colorScheme.primary,
-                          ),
-                        ),
+                        const Center(child: SplitMateLogo(size: 56)),
                         const SizedBox(height: 16),
                         Text(
                           'Join SplitMate',

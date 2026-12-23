@@ -4,8 +4,10 @@ import '../models/expense.dart';
 import '../models/group.dart';
 import '../models/user_profile.dart';
 import '../navigation/app_routes.dart';
+import '../services/auth_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -18,12 +20,14 @@ class ExpenseHistoryScreen extends StatefulWidget {
     required this.group,
     required this.firestoreService,
     required this.expenseService,
+    this.authService,
     this.onToggleTheme,
   });
 
   final Group group;
   final FirestoreService firestoreService;
   final ExpenseService expenseService;
+  final AuthService? authService;
   final VoidCallback? onToggleTheme;
 
   @override
@@ -110,6 +114,8 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'Expense History',
+        showBackButton: true,
+        showDrawerButton: widget.authService != null,
         onToggleTheme: widget.onToggleTheme,
         actions: [
           IconButton(
@@ -119,6 +125,14 @@ class _ExpenseHistoryScreenState extends State<ExpenseHistoryScreen> {
           ),
         ],
       ),
+      endDrawer: widget.authService == null
+          ? null
+          : AppNavigationDrawer(
+              currentDestination: AppDrawerDestination.groups,
+              isChildScreen: true,
+              authService: widget.authService!,
+              firestoreService: widget.firestoreService,
+            ),
       body: SafeArea(
         child: StreamBuilder<List<Expense>>(
           stream: _expensesStream,

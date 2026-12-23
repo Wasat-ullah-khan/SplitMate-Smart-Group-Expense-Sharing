@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../models/group.dart';
+import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import '../services/group_service.dart';
 import '../utils/validators.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -16,12 +19,16 @@ class EditGroupScreen extends StatefulWidget {
     required this.groupId,
     this.initialGroup,
     required this.groupService,
+    this.authService,
+    this.firestoreService,
     this.onToggleTheme,
   });
 
   final String groupId;
   final Group? initialGroup;
   final GroupService groupService;
+  final AuthService? authService;
+  final FirestoreService? firestoreService;
   final VoidCallback? onToggleTheme;
 
   @override
@@ -146,8 +153,18 @@ class _EditGroupScreenState extends State<EditGroupScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'Edit Group',
+        showBackButton: true,
+        showDrawerButton: widget.authService != null,
         onToggleTheme: widget.onToggleTheme,
       ),
+      endDrawer: widget.authService == null
+          ? null
+          : AppNavigationDrawer(
+              currentDestination: AppDrawerDestination.groups,
+              isChildScreen: true,
+              authService: widget.authService!,
+              firestoreService: widget.firestoreService,
+            ),
       body: SafeArea(
         child: _isLoading
             ? const LoadingIndicator(message: 'Loading group...')

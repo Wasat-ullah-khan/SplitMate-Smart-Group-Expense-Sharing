@@ -57,6 +57,19 @@ class RecentSettlementItem {
   final Group group;
 }
 
+/// A simplified payment suggestion paired with its owning [Group] so the
+/// dashboard can preview suggestions without recalculating balances or mixing
+/// currencies.
+class DashboardSuggestedPayment {
+  const DashboardSuggestedPayment({
+    required this.group,
+    required this.payment,
+  });
+
+  final Group group;
+  final DebtSuggestion payment;
+}
+
 /// Complete real-time aggregated dashboard snapshot for the signed-in user.
 class DashboardSummary {
   const DashboardSummary({
@@ -78,6 +91,39 @@ class DashboardSummary {
   final List<String> inconsistentGroupNames;
 
   int get activeGroupCount => groups.length;
+
+  /// Number of groups where the signed-in user is the group creator/admin.
+  int get adminGroupCount => groups
+      .where((g) => userUid.isNotEmpty && g.createdBy.trim() == userUid.trim())
+      .length;
+
+  /// Total simplified payment suggestions across all active groups.
+  int get suggestedSettlementCount {
+    var total = 0;
+    for (final summary in groupSummaries.values) {
+      total += summary.suggestions.length;
+    }
+    return total;
+  }
+
+  /// Up to [limit] suggested payments across groups, keeping each payment in
+  /// its own group currency.
+  List<DashboardSuggestedPayment> topSuggestedPayments({int limit = 3}) {
+    final items = <DashboardSuggestedPayment>[];
+    for (final group in groups) {
+      final summary = groupSummaries[group.id];
+      if (summary == null) continue;
+      for (final payment in summary.suggestions) {
+        items.add(DashboardSuggestedPayment(group: group, payment: payment));
+      }
+    }
+    items.sort((a, b) {
+      final currCmp = a.group.currencyCode.compareTo(b.group.currencyCode);
+      if (currCmp != 0) return currCmp;
+      return b.payment.amountMinor.compareTo(a.payment.amountMinor);
+    });
+    return items.length <= limit ? items : items.sublist(0, limit);
+  }
 
   /// Latest three groups ordered as provided by [GroupService].
   List<Group> get latestGroups =>

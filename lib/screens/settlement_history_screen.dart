@@ -9,6 +9,7 @@ import '../navigation/app_routes.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../services/settlement_service.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -183,6 +184,10 @@ class _SettlementHistoryScreenState extends State<SettlementHistoryScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(0, 42),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Approve'),
           ),
@@ -287,6 +292,8 @@ class _SettlementHistoryScreenState extends State<SettlementHistoryScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'Settlements & Requests',
+        showBackButton: true,
+        showDrawerButton: true,
         onToggleTheme: widget.onToggleTheme,
         actions: [
           IconButton(
@@ -295,6 +302,12 @@ class _SettlementHistoryScreenState extends State<SettlementHistoryScreen> {
             icon: const Icon(Icons.add_rounded),
           ),
         ],
+      ),
+      endDrawer: AppNavigationDrawer(
+        currentDestination: AppDrawerDestination.groups,
+        isChildScreen: true,
+        authService: widget.authService,
+        firestoreService: widget.firestoreService,
       ),
       body: SafeArea(
         child: StreamBuilder<List<SettlementRequest>>(
@@ -622,16 +635,15 @@ class _RequestCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Text(
-                    '$payerName → $receiverName — $formattedAmount',
-                    style: theme.textTheme.titleMedium,
-                  ),
+                Text(
+                  '$payerName → $receiverName — $formattedAmount',
+                  style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(width: 8),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -683,15 +695,24 @@ class _RequestCard extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: colorScheme.error,
                         side: BorderSide(color: colorScheme.error),
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
                       icon: const Icon(Icons.close_rounded, size: 18),
-                      label: const Text('Reject'),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Reject'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: ElevatedButton.icon(
                       onPressed: disableActions ? null : onApprove,
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
                       icon: isProcessing
                           ? const SizedBox(
                               width: 16,
@@ -699,7 +720,10 @@ class _RequestCard extends StatelessWidget {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Approve'),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Approve'),
+                      ),
                     ),
                   ),
                 ],
@@ -829,16 +853,15 @@ class _SettlementCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(
-                        child: Text(
-                          '$payerName paid $receiverName — $formattedAmount',
-                          style: theme.textTheme.titleMedium,
-                        ),
+                      Text(
+                        '$payerName paid $receiverName — $formattedAmount',
+                        style: theme.textTheme.titleMedium,
                       ),
-                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,

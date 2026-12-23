@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'firebase_options.dart';
+import 'services/settings_service.dart';
 import 'theme/app_theme.dart';
+import 'theme/theme_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -12,7 +14,15 @@ Future<void> main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-    runApp(const SplitMateApp());
+    final settingsService = SettingsService();
+    final themeController = ThemeController(ThemeMode.system, settingsService);
+    await themeController.loadSavedTheme();
+    runApp(
+      SplitMateApp(
+        themeController: themeController,
+        settingsService: settingsService,
+      ),
+    );
   } catch (error) {
     debugPrint('Firebase initialization failed: $error');
     runApp(const _FirebaseInitErrorApp());

@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../navigation/app_routes.dart';
+import '../theme/app_radii.dart';
+import '../theme/app_semantic_colors.dart';
+import '../theme/app_spacing.dart';
 import '../widgets/custom_button.dart';
+import '../widgets/splitmate_logo.dart';
 
 /// Initial welcome screen introducing SplitMate and offering auth entry points.
 class WelcomeScreen extends StatelessWidget {
@@ -15,7 +19,6 @@ class WelcomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
@@ -52,44 +55,22 @@ class WelcomeScreen extends StatelessWidget {
                         const SizedBox(height: 16),
                         Column(
                           children: [
-                            Container(
-                              width: 84,
-                              height: 84,
-                              decoration: BoxDecoration(
-                                color:
-                                    colorScheme.primary.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(24),
-                              ),
-                              child: Icon(
-                                Icons.account_balance_wallet_rounded,
-                                size: 42,
-                                color: colorScheme.primary,
-                              ),
+                            const SplitMateLogo(
+                              size: 76,
+                              showWordmark: true,
+                              stacked: true,
+                              subtitle: 'Smart Group Expense Sharing',
                             ),
-                            const SizedBox(height: 24),
-                            Text(
-                              'SplitMate',
-                              style: theme.textTheme.headlineLarge,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Smart Group Expense Sharing',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: colorScheme.primary,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: AppSpacing.md),
                             Text(
                               'Keep shared trips, roommate bills, and group outings organized without awkward math.',
                               style: theme.textTheme.bodyMedium,
                               textAlign: TextAlign.center,
                             ),
-                            const SizedBox(height: 28),
+                            const SizedBox(height: AppSpacing.xxl),
                             Card(
                               child: Padding(
-                                padding: const EdgeInsets.all(20),
+                                padding: const EdgeInsets.all(AppSpacing.xl),
                                 child: Column(
                                   children: const [
                                     _FeatureRow(
@@ -98,14 +79,14 @@ class WelcomeScreen extends StatelessWidget {
                                       subtitle:
                                           'Keep trips, households, and events separate.',
                                     ),
-                                    SizedBox(height: 16),
+                                    SizedBox(height: AppSpacing.lg),
                                     _FeatureRow(
                                       icon: Icons.receipt_long_outlined,
                                       title: 'Track every expense',
                                       subtitle:
                                           'Record who paid and how costs are shared.',
                                     ),
-                                    SizedBox(height: 16),
+                                    SizedBox(height: AppSpacing.lg),
                                     _FeatureRow(
                                       icon: Icons.handshake_outlined,
                                       title: 'Settle up clearly',
@@ -170,7 +151,6 @@ class _FeatureRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -178,10 +158,14 @@ class _FeatureRow extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: colorScheme.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(12),
+            color: context.semanticColors.brandTeal.withValues(alpha: 0.11),
+            borderRadius: AppRadii.mdAll,
           ),
-          child: Icon(icon, size: 22, color: colorScheme.primary),
+          child: Icon(
+            icon,
+            size: 20,
+            color: context.semanticColors.brandTeal,
+          ),
         ),
         const SizedBox(width: 14),
         Expanded(

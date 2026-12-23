@@ -7,6 +7,7 @@ import '../services/auth_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../utils/validators.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -339,7 +340,15 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: widget.isEditing ? 'Edit Expense' : 'Add Expense',
+        showBackButton: true,
+        showDrawerButton: true,
         onToggleTheme: widget.onToggleTheme,
+      ),
+      endDrawer: AppNavigationDrawer(
+        currentDestination: AppDrawerDestination.groups,
+        isChildScreen: true,
+        authService: widget.authService,
+        firestoreService: widget.firestoreService,
       ),
       body: SafeArea(
         child: _isLoadingMembers

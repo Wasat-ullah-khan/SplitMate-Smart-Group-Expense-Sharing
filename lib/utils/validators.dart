@@ -10,6 +10,7 @@ class Validators {
   static const int maxDomainLabelLength = 63;
   static const int maxGroupNameLength = 60;
   static const int maxGroupDescriptionLength = 250;
+  static const int maxFullNameLength = 60;
   static const int maxExpenseTitleLength = 80;
   static const int maxExpenseDescriptionLength = 300;
 
@@ -33,6 +34,9 @@ class Validators {
     }
     if (trimmed.length < 2) {
       return 'Full name must be at least 2 characters.';
+    }
+    if (trimmed.length > maxFullNameLength) {
+      return 'Full name must be $maxFullNameLength characters or fewer.';
     }
     return null;
   }

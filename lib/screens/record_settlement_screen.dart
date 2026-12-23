@@ -11,6 +11,7 @@ import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../services/settlement_service.dart';
 import '../utils/validators.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -29,6 +30,9 @@ class RecordSettlementScreen extends StatefulWidget {
     required this.expenseService,
     required this.settlementService,
     this.balanceService = const BalanceService(),
+    this.initialPaidBy,
+    this.initialReceivedBy,
+    this.initialAmount,
     this.onToggleTheme,
   });
 
@@ -38,6 +42,9 @@ class RecordSettlementScreen extends StatefulWidget {
   final ExpenseService expenseService;
   final SettlementService settlementService;
   final BalanceService balanceService;
+  final String? initialPaidBy;
+  final String? initialReceivedBy;
+  final double? initialAmount;
   final VoidCallback? onToggleTheme;
 
   @override
@@ -82,6 +89,10 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
   @override
   void initState() {
     super.initState();
+    final initialAmount = widget.initialAmount;
+    if (initialAmount != null && initialAmount.isFinite && initialAmount > 0) {
+      _amountController.text = roundAmount(initialAmount).toStringAsFixed(2);
+    }
     _expensesStream = widget.expenseService.watchGroupExpenses(widget.group.id);
     _settlementsStream =
         widget.settlementService.watchGroupSettlements(widget.group.id);
@@ -133,6 +144,45 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
         summary.memberBalances.where((b) => b.netBalanceMinor < 0).toList();
     final creditors =
         summary.memberBalances.where((b) => b.netBalanceMinor > 0).toList();
+
+    final prefillPaidBy = widget.initialPaidBy?.trim();
+    final prefillReceivedBy = widget.initialReceivedBy?.trim();
+    final hasPrefillPaid =
+        prefillPaidBy != null && uids.contains(prefillPaidBy);
+    final hasPrefillReceived =
+        prefillReceivedBy != null && uids.contains(prefillReceivedBy);
+
+    if (hasPrefillPaid &&
+        hasPrefillReceived &&
+        prefillPaidBy != prefillReceivedBy) {
+      _paidBy = prefillPaidBy;
+      _receivedBy = prefillReceivedBy;
+      return;
+    }
+
+    if (hasPrefillPaid) {
+      _paidBy = prefillPaidBy;
+      _receivedBy = creditors
+          .map((b) => b.uid)
+          .firstWhere(
+            (u) => u != _paidBy,
+            orElse: () =>
+                uids.firstWhere((u) => u != _paidBy, orElse: () => ''),
+          );
+      return;
+    }
+
+    if (hasPrefillReceived) {
+      _receivedBy = prefillReceivedBy;
+      _paidBy = debtors
+          .map((b) => b.uid)
+          .firstWhere(
+            (u) => u != _receivedBy,
+            orElse: () =>
+                uids.firstWhere((u) => u != _receivedBy, orElse: () => ''),
+          );
+      return;
+    }
 
     _paidBy = debtors.isNotEmpty ? debtors.first.uid : uids.first;
     _receivedBy = creditors.isNotEmpty
@@ -257,6 +307,10 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(0, 42),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(isAdmin ? 'Record' : 'Submit'),
           ),
@@ -327,7 +381,15 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: _isAdmin ? 'Record Settlement' : 'Request Settlement',
+        showBackButton: true,
+        showDrawerButton: true,
         onToggleTheme: widget.onToggleTheme,
+      ),
+      endDrawer: AppNavigationDrawer(
+        currentDestination: AppDrawerDestination.groups,
+        isChildScreen: true,
+        authService: widget.authService,
+        firestoreService: widget.firestoreService,
       ),
       body: SafeArea(
         child: StreamBuilder<List<Expense>>(
@@ -425,7 +487,9 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
                                   )
                                 else ...[
                                   DropdownButtonFormField<String>(
+                                    key: ValueKey('paidBy_$_paidBy'),
                                     initialValue: _paidBy,
+                                    isExpanded: true,
                                     decoration: const InputDecoration(
                                       labelText: 'Paid By',
                                       prefixIcon: Icon(Icons.person_outline),
@@ -434,7 +498,10 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
                                         .map(
                                           (uid) => DropdownMenuItem(
                                             value: uid,
-                                            child: Text(_memberLabel(uid)),
+                                            child: Text(
+                                              _memberLabel(uid),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ),
                                         )
                                         .toList(growable: false),
@@ -472,7 +539,9 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
                                   ),
                                   const SizedBox(height: 16),
                                   DropdownButtonFormField<String>(
+                                    key: ValueKey('receivedBy_$_receivedBy'),
                                     initialValue: _receivedBy,
+                                    isExpanded: true,
                                     decoration: const InputDecoration(
                                       labelText: 'Received By',
                                       prefixIcon: Icon(
@@ -484,7 +553,10 @@ class _RecordSettlementScreenState extends State<RecordSettlementScreen> {
                                         .map(
                                           (uid) => DropdownMenuItem(
                                             value: uid,
-                                            child: Text(_memberLabel(uid)),
+                                            child: Text(
+                                              _memberLabel(uid),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ),
                                         )
                                         .toList(growable: false),

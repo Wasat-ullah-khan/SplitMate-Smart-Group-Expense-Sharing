@@ -1,10 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../models/app_notification.dart';
 import '../models/group.dart';
+import '../models/group_activity.dart';
 import '../models/user_profile.dart';
 import '../utils/validators.dart';
+import 'activity_service.dart';
 import 'firestore_service.dart';
+import 'notification_service.dart';
 
 /// Exception thrown by [GroupService] containing a user-friendly error message.
 class GroupServiceException implements Exception {
@@ -23,10 +27,14 @@ class GroupService {
     FirebaseFirestore? firestore,
     FirebaseAuth? firebaseAuth,
     FirestoreService? firestoreService,
+    ActivityService? activityService,
+    NotificationService? notificationService,
   })  : _firestore = firestore,
         _firebaseAuth = firebaseAuth,
         _firestoreService =
-            firestoreService ?? FirestoreService(firestore: firestore);
+            firestoreService ?? FirestoreService(firestore: firestore),
+        _activityService = activityService,
+        _notificationService = notificationService;
 
   /// Top-level Firestore collection storing group documents.
   static const String groupsCollection = 'groups';
@@ -34,6 +42,8 @@ class GroupService {
   final FirebaseFirestore? _firestore;
   final FirebaseAuth? _firebaseAuth;
   final FirestoreService _firestoreService;
+  final ActivityService? _activityService;
+  final NotificationService? _notificationService;
 
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
   FirebaseAuth get _auth => _firebaseAuth ?? FirebaseAuth.instance;
@@ -92,7 +102,32 @@ class GroupService {
         createdBy: uid,
         memberIds: [uid],
       );
-      await docRef.set(group.toCreateMap());
+      final activityService = _activityService;
+      if (activityService != null) {
+        final actorName =
+            await activityService.resolveActorDisplayName(actorUid: uid);
+        final activityRef = activityService.newActivityDoc(group.id);
+        final activity = activityService.buildActivity(
+          activityId: activityRef.id,
+          groupId: group.id,
+          actorUid: uid,
+          actorDisplayName: actorName,
+          actionType: ActivityActionType.groupCreated,
+          targetType: ActivityTargetType.group,
+          targetId: group.id,
+          description: GroupActivity.buildDescription(
+            actionType: ActivityActionType.groupCreated,
+            actorDisplayName: actorName,
+            subjectName: group.name,
+          ),
+        );
+        final batch = _db.batch();
+        batch.set(docRef, group.toCreateMap());
+        batch.set(activityRef, activity.toCreateMap());
+        await batch.commit();
+      } else {
+        await docRef.set(group.toCreateMap());
+      }
       return group;
     } on FirebaseException catch (e) {
       throw GroupServiceException(mapGroupError(e), code: e.code);
@@ -371,10 +406,105 @@ class GroupService {
         );
       }
 
-      await docRef.update(<String, dynamic>{
-        'memberIds': FieldValue.arrayUnion(<String>[profile.uid]),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      final activityService = _activityService;
+      final notificationService = _notificationService;
+      final memberLabel = profile.displayName.trim().isNotEmpty
+          ? profile.displayName.trim()
+          : profile.email;
+      String? actorName;
+      GroupActivity? activity;
+      DocumentReference<Map<String, dynamic>>? activityRef;
+      if (activityService != null) {
+        actorName =
+            await activityService.resolveActorDisplayName(actorUid: uid);
+        activityRef = activityService.newActivityDoc(trimmedGroupId);
+        activity = activityService.buildActivity(
+          activityId: activityRef.id,
+          groupId: trimmedGroupId,
+          actorUid: uid,
+          actorDisplayName: actorName,
+          actionType: ActivityActionType.memberAdded,
+          targetType: ActivityTargetType.member,
+          targetId: profile.uid,
+          description: GroupActivity.buildDescription(
+            actionType: ActivityActionType.memberAdded,
+            actorDisplayName: actorName,
+            subjectName: memberLabel,
+          ),
+        );
+      }
+
+      if (activityService != null || notificationService != null) {
+        final recipients = NotificationService.resolveRecipients(
+          candidateUids: <String>[
+            profile.uid,
+            ...existing.memberIds,
+            existing.createdBy,
+          ],
+          actorUid: uid,
+        );
+        final resolvedActorName = actorName ??
+            await notificationService!.resolveActorDisplayName(actorUid: uid);
+        final stageInline = notificationService != null &&
+            recipients.length <= NotificationService.maxAtomicRecipients;
+        String memberAddedMessage(String recipientUid) {
+          if (recipientUid == profile.uid) {
+            return '$resolvedActorName added you to "${existing.name}".';
+          }
+          return '$resolvedActorName added $memberLabel to "${existing.name}".';
+        }
+
+        final batch = _db.batch();
+        batch.update(docRef, <String, dynamic>{
+          'memberIds': FieldValue.arrayUnion(<String>[profile.uid]),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        if (activityRef != null && activity != null) {
+          batch.set(activityRef, activity.toCreateMap());
+        }
+        if (stageInline) {
+          notificationService.stageNotificationsInBatch(
+            batch: batch,
+            recipientUids: recipients,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: trimmedGroupId,
+            groupName: existing.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.memberAdded,
+            title: NotificationType.memberAdded.defaultTitle,
+            message:
+                '$resolvedActorName added $memberLabel to "${existing.name}".',
+            messageForRecipient: memberAddedMessage,
+            targetType: ActivityTargetType.member,
+            targetId: profile.uid,
+          );
+        }
+        await batch.commit();
+
+        if (notificationService != null && !stageInline) {
+          await notificationService.createNotificationsChunked(
+            recipientUids: recipients,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: trimmedGroupId,
+            groupName: existing.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.memberAdded,
+            title: NotificationType.memberAdded.defaultTitle,
+            message:
+                '$resolvedActorName added $memberLabel to "${existing.name}".',
+            messageForRecipient: memberAddedMessage,
+            targetType: ActivityTargetType.member,
+            targetId: profile.uid,
+          );
+        }
+      } else {
+        await docRef.update(<String, dynamic>{
+          'memberIds': FieldValue.arrayUnion(<String>[profile.uid]),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
 
       return profile;
     } on FirebaseException catch (e) {
@@ -446,10 +576,120 @@ class GroupService {
         );
       }
 
-      await docRef.update(<String, dynamic>{
-        'memberIds': FieldValue.arrayRemove(<String>[trimmedMemberUid]),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      final activityService = _activityService;
+      final notificationService = _notificationService;
+      if (activityService != null || notificationService != null) {
+        String? actorName;
+        String removedName = 'Member';
+        GroupActivity? activity;
+        DocumentReference<Map<String, dynamic>>? activityRef;
+        if (activityService != null) {
+          actorName =
+              await activityService.resolveActorDisplayName(actorUid: uid);
+          removedName =
+              await activityService.resolveMemberDisplayName(trimmedMemberUid);
+          activityRef = activityService.newActivityDoc(trimmedGroupId);
+          activity = activityService.buildActivity(
+            activityId: activityRef.id,
+            groupId: trimmedGroupId,
+            actorUid: uid,
+            actorDisplayName: actorName,
+            actionType: ActivityActionType.memberRemoved,
+            targetType: ActivityTargetType.member,
+            targetId: trimmedMemberUid,
+            description: GroupActivity.buildDescription(
+              actionType: ActivityActionType.memberRemoved,
+              actorDisplayName: actorName,
+              subjectName: removedName,
+            ),
+          );
+        } else if (notificationService != null) {
+          actorName =
+              await notificationService.resolveActorDisplayName(actorUid: uid);
+          try {
+            final removedProfile =
+                await _firestoreService.getUserProfile(trimmedMemberUid);
+            final display = removedProfile?.displayName.trim() ?? '';
+            final email = removedProfile?.email.trim() ?? '';
+            if (display.isNotEmpty) {
+              removedName = display;
+            } else if (email.isNotEmpty) {
+              removedName = email;
+            }
+          } catch (_) {
+            removedName = 'Member';
+          }
+        }
+
+        final resolvedActorName = actorName ?? 'Member';
+        final recipients = NotificationService.resolveRecipients(
+          candidateUids: <String>[
+            ...existing.memberIds,
+            existing.createdBy,
+            trimmedMemberUid,
+          ],
+          actorUid: uid,
+        );
+        final stageInline = notificationService != null &&
+            recipients.length <= NotificationService.maxAtomicRecipients;
+        String memberRemovedMessage(String recipientUid) {
+          if (recipientUid == trimmedMemberUid) {
+            return '$resolvedActorName removed you from "${existing.name}".';
+          }
+          return '$resolvedActorName removed $removedName from "${existing.name}".';
+        }
+
+        final batch = _db.batch();
+        batch.update(docRef, <String, dynamic>{
+          'memberIds': FieldValue.arrayRemove(<String>[trimmedMemberUid]),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        if (activityRef != null && activity != null) {
+          batch.set(activityRef, activity.toCreateMap());
+        }
+        if (stageInline) {
+          notificationService.stageNotificationsInBatch(
+            batch: batch,
+            recipientUids: recipients,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: trimmedGroupId,
+            groupName: existing.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.memberRemoved,
+            title: NotificationType.memberRemoved.defaultTitle,
+            message:
+                '$resolvedActorName removed $removedName from "${existing.name}".',
+            messageForRecipient: memberRemovedMessage,
+            targetType: ActivityTargetType.member,
+            targetId: trimmedMemberUid,
+          );
+        }
+        await batch.commit();
+
+        if (notificationService != null && !stageInline) {
+          await notificationService.createNotificationsChunked(
+            recipientUids: recipients,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: trimmedGroupId,
+            groupName: existing.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.memberRemoved,
+            title: NotificationType.memberRemoved.defaultTitle,
+            message:
+                '$resolvedActorName removed $removedName from "${existing.name}".',
+            messageForRecipient: memberRemovedMessage,
+            targetType: ActivityTargetType.member,
+            targetId: trimmedMemberUid,
+          );
+        }
+      } else {
+        await docRef.update(<String, dynamic>{
+          'memberIds': FieldValue.arrayRemove(<String>[trimmedMemberUid]),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
     } on FirebaseException catch (e) {
       throw GroupServiceException(mapGroupError(e), code: e.code);
     } on GroupServiceException {

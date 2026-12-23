@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_radii.dart';
+import '../theme/app_semantic_colors.dart';
+import '../theme/app_spacing.dart';
+
 /// Inline feedback banner for displaying error or success messages in forms.
 class AuthStatusBanner extends StatelessWidget {
   const AuthStatusBanner({
@@ -13,17 +17,22 @@ class AuthStatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final accentColor = isError ? colorScheme.error : colorScheme.primary;
-    final backgroundColor = accentColor.withValues(alpha: 0.1);
-    final borderColor = accentColor.withValues(alpha: 0.35);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final semantic = context.semanticColors;
+    final accentColor = isError ? colorScheme.error : semantic.success;
+    final backgroundColor = accentColor.withValues(alpha: 0.09);
+    final borderColor = accentColor.withValues(alpha: 0.28);
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md + 2,
+        vertical: AppSpacing.md,
+      ),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: AppRadii.mdAll,
         border: Border.all(color: borderColor),
       ),
       child: Row(
@@ -33,16 +42,17 @@ class AuthStatusBanner extends StatelessWidget {
             isError
                 ? Icons.error_outline_rounded
                 : Icons.check_circle_outline_rounded,
-            size: 20,
+            size: 19,
             color: accentColor,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: AppSpacing.sm + 2),
           Expanded(
             child: Text(
               message,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurface,
-                  ),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurface,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],

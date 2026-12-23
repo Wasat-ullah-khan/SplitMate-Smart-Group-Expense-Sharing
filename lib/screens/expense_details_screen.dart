@@ -7,6 +7,10 @@ import '../navigation/app_routes.dart';
 import '../services/auth_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
+import '../theme/app_radii.dart';
+import '../theme/app_semantic_colors.dart';
+import '../theme/app_text_styles.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -220,6 +224,7 @@ class _ExpenseDetailsScreenState extends State<ExpenseDetailsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final semantic = context.semanticColors;
     final currentUid = widget.authService.currentUser?.uid;
     final expense = _expense;
     final isCreator =
@@ -228,7 +233,15 @@ class _ExpenseDetailsScreenState extends State<ExpenseDetailsScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'Expense Details',
+        showBackButton: true,
+        showDrawerButton: true,
         onToggleTheme: widget.onToggleTheme,
+      ),
+      endDrawer: AppNavigationDrawer(
+        currentDestination: AppDrawerDestination.groups,
+        isChildScreen: true,
+        authService: widget.authService,
+        firestoreService: widget.firestoreService,
       ),
       body: SafeArea(
         child: _isLoading
@@ -281,63 +294,145 @@ class _ExpenseDetailsScreenState extends State<ExpenseDetailsScreen> {
                                   const SizedBox(height: 12),
                                 ],
                                 Card(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(20),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          expense.title,
-                                          style: theme.textTheme.headlineMedium,
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          formatAmount(
-                                            expense.amount,
-                                            expense.currencyCode,
-                                          ),
-                                          style: theme.textTheme.headlineLarge
-                                              ?.copyWith(
-                                            color: colorScheme.primary,
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(20),
+                                        decoration: BoxDecoration(
+                                          color: semantic.heroBackground,
+                                          border: Border(
+                                            bottom: BorderSide(
+                                              color: semantic.heroBorder,
+                                            ),
                                           ),
                                         ),
-                                        const SizedBox(height: 16),
-                                        const Divider(height: 1),
-                                        const SizedBox(height: 16),
-                                        _DetailRow(
-                                          icon: Icons.notes_rounded,
-                                          label: 'Description',
-                                          value: expense.description.isNotEmpty
-                                              ? expense.description
-                                              : 'No description provided.',
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    expense.title,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: theme
+                                                        .textTheme.headlineMedium
+                                                        ?.copyWith(
+                                                      color: semantic
+                                                          .heroForeground,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 4,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: semantic.brandTeal
+                                                        .withValues(alpha: 0.22),
+                                                    borderRadius:
+                                                        AppRadii.pillAll,
+                                                    border: Border.all(
+                                                      color: semantic.brandTeal
+                                                          .withValues(
+                                                        alpha: 0.45,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    expense.category,
+                                                    style: AppTextStyles
+                                                        .statusBadge(
+                                                      semantic.heroForeground,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              'EXPENSE AMOUNT',
+                                              style: AppTextStyles.sectionLabel(
+                                                semantic.heroMuted,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                formatAmount(
+                                                  expense.amount,
+                                                  expense.currencyCode,
+                                                ),
+                                                style: AppTextStyles.amountHero(
+                                                  semantic.heroForeground,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(height: 12),
-                                        _DetailRow(
-                                          icon: Icons.category_outlined,
-                                          label: 'Category',
-                                          value: expense.category,
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.all(20),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            _DetailRow(
+                                              icon: Icons.notes_rounded,
+                                              label: 'Description',
+                                              value: expense.description.isNotEmpty
+                                                  ? expense.description
+                                                  : 'No description provided.',
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _DetailRow(
+                                              icon: Icons.category_outlined,
+                                              label: 'Category',
+                                              value: expense.category,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _DetailRow(
+                                              icon: Icons.person_outline_rounded,
+                                              label: 'Paid By',
+                                              value: _memberName(expense.paidBy),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _DetailRow(
+                                              icon: Icons.balance_outlined,
+                                              label: 'Split Type',
+                                              value: expense.splitType.label,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _DetailRow(
+                                              icon: Icons
+                                                  .calendar_today_outlined,
+                                              label: 'Created',
+                                              value: _formatDate(
+                                                expense.createdAt,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _DetailRow(
+                                              icon: Icons.tag_rounded,
+                                              label: 'Expense ID',
+                                              value: expense.id,
+                                              selectable: true,
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(height: 12),
-                                        _DetailRow(
-                                          icon: Icons.person_outline_rounded,
-                                          label: 'Paid By',
-                                          value: _memberName(expense.paidBy),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        _DetailRow(
-                                          icon: Icons.balance_outlined,
-                                          label: 'Split Type',
-                                          value: expense.splitType.label,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        _DetailRow(
-                                          icon: Icons.calendar_today_outlined,
-                                          label: 'Created',
-                                          value: _formatDate(expense.createdAt),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 const SizedBox(height: 16),
@@ -468,11 +563,13 @@ class _DetailRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.selectable = false,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final bool selectable;
 
   @override
   Widget build(BuildContext context) {
@@ -488,7 +585,9 @@ class _DetailRow extends StatelessWidget {
             children: [
               Text(label, style: theme.textTheme.bodyMedium),
               const SizedBox(height: 2),
-              Text(value, style: theme.textTheme.bodyLarge),
+              selectable
+                  ? SelectableText(value, style: theme.textTheme.bodyLarge)
+                  : Text(value, style: theme.textTheme.bodyLarge),
             ],
           ),
         ),

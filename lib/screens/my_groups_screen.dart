@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/group.dart';
 import '../navigation/app_routes.dart';
 import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 import '../services/group_service.dart';
+import '../widgets/app_navigation_drawer.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -14,11 +16,13 @@ class MyGroupsScreen extends StatefulWidget {
   const MyGroupsScreen({
     super.key,
     required this.authService,
+    this.firestoreService,
     required this.groupService,
     this.onToggleTheme,
   });
 
   final AuthService authService;
+  final FirestoreService? firestoreService;
   final GroupService groupService;
   final VoidCallback? onToggleTheme;
 
@@ -59,6 +63,8 @@ class _MyGroupsScreenState extends State<MyGroupsScreen> {
     return Scaffold(
       appBar: CommonAppBar(
         title: 'My Groups',
+        showBackButton: false,
+        showDrawerButton: true,
         onToggleTheme: widget.onToggleTheme,
         actions: [
           IconButton(
@@ -67,6 +73,11 @@ class _MyGroupsScreenState extends State<MyGroupsScreen> {
             icon: const Icon(Icons.add_rounded),
           ),
         ],
+      ),
+      drawer: AppNavigationDrawer(
+        currentDestination: AppDrawerDestination.groups,
+        authService: widget.authService,
+        firestoreService: widget.firestoreService,
       ),
       body: SafeArea(
         child: StreamBuilder<List<Group>>(
@@ -178,16 +189,19 @@ class _GroupCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colorScheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.group_outlined,
-                  color: colorScheme.primary,
-                  size: 24,
+              Hero(
+                tag: 'group-icon-${group.id}',
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    Icons.group_outlined,
+                    color: colorScheme.primary,
+                    size: 24,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),

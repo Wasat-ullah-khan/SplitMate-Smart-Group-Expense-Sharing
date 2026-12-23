@@ -2,27 +2,46 @@ import 'package:flutter/material.dart';
 
 import '../models/expense.dart';
 import '../models/group.dart';
+import '../screens/about_screen.dart';
+import '../screens/activity_screen.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/auth_gate.dart';
+import '../screens/change_email_screen.dart';
+import '../screens/change_password_screen.dart';
 import '../screens/create_group_screen.dart';
+import '../screens/currency_converter_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/edit_group_screen.dart';
+import '../screens/edit_profile_screen.dart';
 import '../screens/expense_details_screen.dart';
 import '../screens/expense_history_screen.dart';
 import '../screens/forgot_password_screen.dart';
 import '../screens/group_balances_screen.dart';
 import '../screens/group_details_screen.dart';
+import '../screens/group_invitations_screen.dart';
+import '../screens/join_group_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/my_groups_screen.dart';
+import '../screens/notifications_screen.dart';
 import '../screens/placeholder_screen.dart';
+import '../screens/profile_screen.dart';
 import '../screens/record_settlement_screen.dart';
 import '../screens/register_screen.dart';
+import '../screens/reports_screen.dart';
+import '../screens/settings_screen.dart';
+import '../screens/settlement_assistant_screen.dart';
 import '../screens/settlement_history_screen.dart';
+import '../services/activity_service.dart';
 import '../services/auth_service.dart';
+import '../services/exchange_rate_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../services/group_service.dart';
+import '../services/invitation_service.dart';
+import '../services/notification_service.dart';
+import '../services/settings_service.dart';
 import '../services/settlement_service.dart';
+import '../theme/theme_controller.dart';
 
 /// Route arguments for [AddExpenseScreen] (used for both add and edit modes).
 class AddExpenseArgs {
@@ -48,6 +67,22 @@ class ExpenseDetailsArgs {
   final Expense? initialExpense;
 }
 
+/// Route arguments for [RecordSettlementScreen], supporting optional
+/// pre-filled values from the Smart Settlement Assistant.
+class RecordSettlementArgs {
+  const RecordSettlementArgs({
+    required this.group,
+    this.initialPaidBy,
+    this.initialReceivedBy,
+    this.initialAmount,
+  });
+
+  final Group group;
+  final String? initialPaidBy;
+  final String? initialReceivedBy;
+  final double? initialAmount;
+}
+
 /// Centralized named route definitions and route generator for SplitMate.
 class AppRoutes {
   AppRoutes._();
@@ -58,8 +93,11 @@ class AppRoutes {
   static const String forgotPassword = '/forgot-password';
   static const String dashboard = '/dashboard';
   static const String groups = '/groups';
+  static const String joinGroup = '/join-group';
+  static const String activity = '/activity';
   static const String createGroup = '/groups/create';
   static const String groupDetails = '/groups/details';
+  static const String groupInvitations = '/groups/invitations';
   static const String editGroup = '/groups/edit';
   static const String expenseHistory = '/groups/expenses';
   static const String addExpense = '/groups/expenses/add';
@@ -68,20 +106,16 @@ class AppRoutes {
   static const String groupBalances = '/groups/balances';
   static const String settlementHistory = '/groups/settlements';
   static const String recordSettlement = '/groups/settlements/record';
-  static const String expenses = '/expenses';
-  static const String settlements = '/settlements';
+  static const String settlementAssistant = '/settlement-assistant';
+  static const String notifications = '/notifications';
   static const String reports = '/reports';
+  static const String currencyConverter = '/currency-converter';
   static const String profile = '/profile';
+  static const String editProfile = '/profile/edit';
   static const String settings = '/settings';
-
-  static final Map<String, ({String title, IconData icon})>
-      _protectedPlaceholders = {
-    expenses: (title: 'Expenses', icon: Icons.receipt_long_outlined),
-    settlements: (title: 'Settlements', icon: Icons.handshake_outlined),
-    reports: (title: 'Reports', icon: Icons.bar_chart_rounded),
-    profile: (title: 'Profile', icon: Icons.person_outline_rounded),
-    settings: (title: 'Settings', icon: Icons.settings_outlined),
-  };
+  static const String about = '/about';
+  static const String changePassword = '/settings/change-password';
+  static const String changeEmail = '/settings/change-email';
 
   /// Builds the route for the requested [RouteSettings].
   static Route<dynamic> onGenerateRoute(
@@ -91,6 +125,12 @@ class AppRoutes {
     required GroupService groupService,
     required ExpenseService expenseService,
     SettlementService? settlementService,
+    ActivityService? activityService,
+    NotificationService? notificationService,
+    InvitationService? invitationService,
+    ExchangeRateService? exchangeRateService,
+    ThemeController? themeController,
+    SettingsService? settingsService,
     required VoidCallback onToggleTheme,
   }) {
     if (settings.name == welcome || settings.name == dashboard) {
@@ -106,6 +146,9 @@ class AppRoutes {
             groupService: groupService,
             expenseService: expenseService,
             settlementService: settlementService,
+            activityService: activityService,
+            notificationService: notificationService,
+            invitationService: invitationService,
             onToggleTheme: onToggleTheme,
           ),
         ),
@@ -153,7 +196,52 @@ class AppRoutes {
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => MyGroupsScreen(
             authService: authService,
+            firestoreService: firestoreService,
             groupService: groupService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == joinGroup) {
+      final resolvedInvitations = invitationService ??
+          InvitationService(
+            firestoreService: firestoreService,
+            activityService: activityService,
+            notificationService: notificationService,
+          );
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => JoinGroupScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            invitationService: resolvedInvitations,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == activity) {
+      final resolvedActivity = activityService ??
+          ActivityService(firestoreService: firestoreService);
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => ActivityScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            groupService: groupService,
+            activityService: resolvedActivity,
+            hasSettlements: settlementService != null,
             onToggleTheme: onToggleTheme,
           ),
         ),
@@ -169,6 +257,8 @@ class AppRoutes {
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => CreateGroupScreen(
             groupService: groupService,
+            authService: authService,
+            firestoreService: firestoreService,
             onToggleTheme: onToggleTheme,
           ),
         ),
@@ -202,6 +292,44 @@ class AppRoutes {
             firestoreService: firestoreService,
             groupService: groupService,
             expenseService: expenseService,
+            activityService: activityService,
+            hasSettlements: settlementService != null,
+            hasInvitations: true,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == groupInvitations) {
+      final args = settings.arguments;
+      if (args is! Group) {
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const PlaceholderScreen(
+            title: 'Group Not Found',
+            icon: Icons.error_outline_rounded,
+            subtitle: 'No valid group was specified.',
+          ),
+        );
+      }
+      final resolvedInvitations = invitationService ??
+          InvitationService(
+            firestoreService: firestoreService,
+            activityService: activityService,
+            notificationService: notificationService,
+          );
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => GroupInvitationsScreen(
+            group: args,
+            authService: authService,
+            firestoreService: firestoreService,
+            invitationService: resolvedInvitations,
             onToggleTheme: onToggleTheme,
           ),
         ),
@@ -232,6 +360,8 @@ class AppRoutes {
             groupId: groupId,
             initialGroup: group,
             groupService: groupService,
+            authService: authService,
+            firestoreService: firestoreService,
             onToggleTheme: onToggleTheme,
           ),
         ),
@@ -260,6 +390,7 @@ class AppRoutes {
             group: args,
             firestoreService: firestoreService,
             expenseService: expenseService,
+            authService: authService,
             onToggleTheme: onToggleTheme,
           ),
         ),
@@ -395,7 +526,19 @@ class AppRoutes {
 
     if (settings.name == recordSettlement) {
       final args = settings.arguments;
-      if (args is! Group || settlementService == null) {
+      Group? group;
+      String? initialPaidBy;
+      String? initialReceivedBy;
+      double? initialAmount;
+      if (args is RecordSettlementArgs) {
+        group = args.group;
+        initialPaidBy = args.initialPaidBy;
+        initialReceivedBy = args.initialReceivedBy;
+        initialAmount = args.initialAmount;
+      } else if (args is Group) {
+        group = args;
+      }
+      if (group == null || settlementService == null) {
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => const PlaceholderScreen(
@@ -405,6 +548,7 @@ class AppRoutes {
           ),
         );
       }
+      final resolvedGroup = group;
       return MaterialPageRoute<bool?>(
         settings: settings,
         builder: (_) => AuthGate(
@@ -412,28 +556,199 @@ class AppRoutes {
           firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
           authenticatedBuilder: (_) => RecordSettlementScreen(
-            group: args,
+            group: resolvedGroup,
             authService: authService,
             firestoreService: firestoreService,
             expenseService: expenseService,
             settlementService: settlementService,
+            initialPaidBy: initialPaidBy,
+            initialReceivedBy: initialReceivedBy,
+            initialAmount: initialAmount,
             onToggleTheme: onToggleTheme,
           ),
         ),
       );
     }
 
-    final placeholder = _protectedPlaceholders[settings.name];
-    if (placeholder != null) {
+    if (settings.name == settlementAssistant) {
+      final args = settings.arguments;
+      final initialGroup = args is Group ? args : null;
       return MaterialPageRoute<void>(
         settings: settings,
         builder: (_) => AuthGate(
           authService: authService,
           firestoreService: firestoreService,
           onToggleTheme: onToggleTheme,
-          authenticatedBuilder: (_) => PlaceholderScreen(
-            title: placeholder.title,
-            icon: placeholder.icon,
+          authenticatedBuilder: (_) => SettlementAssistantScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            groupService: groupService,
+            expenseService: expenseService,
+            settlementService: settlementService,
+            initialGroup: initialGroup,
+            isChildScreen: initialGroup != null,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == notifications) {
+      final resolvedNotifications = notificationService ??
+          NotificationService(firestoreService: firestoreService);
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => NotificationsScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            notificationService: resolvedNotifications,
+            groupService: groupService,
+            expenseService: expenseService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == reports) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => ReportsScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            groupService: groupService,
+            expenseService: expenseService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == currencyConverter) {
+      final service = exchangeRateService ?? ExchangeRateService();
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => CurrencyConverterScreen(
+            exchangeRateService: service,
+            authService: authService,
+            firestoreService: firestoreService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == profile) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => ProfileScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == editProfile) {
+      final args = settings.arguments;
+      final initialName = args is String ? args : null;
+      return MaterialPageRoute<bool>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => EditProfileScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            initialDisplayName: initialName,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == AppRoutes.settings) {
+      final resolvedSettings = settingsService ?? SettingsService();
+      final resolvedTheme =
+          themeController ?? ThemeController(ThemeMode.system, resolvedSettings);
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => SettingsScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            themeController: resolvedTheme,
+            settingsService: resolvedSettings,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == about) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => AboutScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == changePassword) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => ChangePasswordScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == changeEmail) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => ChangeEmailScreen(
+            authService: authService,
+            firestoreService: firestoreService,
+            onToggleTheme: onToggleTheme,
           ),
         ),
       );

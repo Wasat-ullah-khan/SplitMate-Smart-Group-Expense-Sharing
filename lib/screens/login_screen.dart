@@ -8,6 +8,7 @@ import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_text_field.dart';
+import '../widgets/splitmate_logo.dart';
 
 /// Email/password login screen for existing SplitMate users.
 class LoginScreen extends StatefulWidget {
@@ -94,7 +95,6 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     return Scaffold(
       appBar: CommonAppBar(
@@ -117,20 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Container(
-                          width: 60,
-                          height: 60,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: colorScheme.primary.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.login_rounded,
-                            size: 30,
-                            color: colorScheme.primary,
-                          ),
-                        ),
+                        const Center(child: SplitMateLogo(size: 56)),
                         const SizedBox(height: 16),
                         Text(
                           'Welcome back',

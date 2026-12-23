@@ -211,7 +211,7 @@ void main() {
 
     expect(find.text('Welcome, Ali Khan'), findsOneWidget);
     expect(find.text("You haven't joined any groups yet."), findsOneWidget);
-    expect(find.text('Create Group'), findsOneWidget);
+    expect(find.widgetWithText(ElevatedButton, 'Create Group'), findsOneWidget);
     expect(
       find.text(
         'No financial activity yet. Create a group and add an expense to see your totals.',
@@ -339,27 +339,29 @@ void main() {
     expect(find.text('Weekend'), findsOneWidget);
     expect(find.text('Hidden Fourth'), findsNothing);
 
-    // Recent settlements show source badges
-    expect(find.text('Recorded by Admin'), findsOneWidget);
-    expect(find.text('Approved Request'), findsOneWidget);
+    // Focused dashboard removes redundant preview lists
+    expect(find.text('Recent Expenses'), findsNothing);
+    expect(find.text('Recent Settlements'), findsNothing);
+    expect(find.text('Recent Activity'), findsNothing);
+    expect(find.text('Recent Notifications'), findsNothing);
 
-    // Tap recent expense -> ExpenseDetailsScreen
-    final expTile = find.text('Electricity Bill');
-    await tester.ensureVisible(expTile);
-    await tester.tap(expTile);
+    // Tapping a group preview card opens Group Details
+    final groupTile = find.text('Roommates').first;
+    await tester.ensureVisible(groupTile);
+    await tester.tap(groupTile);
     await tester.pumpAndSettle();
-    expect(find.text('Expense Details'), findsOneWidget);
+    expect(find.text('Group Details'), findsOneWidget);
 
-    // Back to dashboard and tap recent settlement -> SettlementHistoryScreen
+    // Quick action navigation to Settlements still works
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     navigator.pop();
     await tester.pumpAndSettle();
 
-    final setTile = find.text('Ahmed Raza paid Ali Khan').first;
-    await tester.ensureVisible(setTile);
-    await tester.tap(setTile);
+    final viewAllBtn = find.widgetWithText(TextButton, 'View All');
+    await tester.ensureVisible(viewAllBtn);
+    await tester.tap(viewAllBtn);
     await tester.pumpAndSettle();
-    expect(find.text('Settlements & Requests'), findsOneWidget);
+    expect(find.text('My Groups'), findsOneWidget);
   });
 
   testWidgets('Dashboard shows error state and retries successfully', (

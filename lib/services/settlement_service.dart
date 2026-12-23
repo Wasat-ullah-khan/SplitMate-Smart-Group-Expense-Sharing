@@ -1,14 +1,18 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../models/app_notification.dart';
 import '../models/expense.dart';
 import '../models/group.dart';
+import '../models/group_activity.dart';
 import '../models/settlement.dart';
 import '../models/settlement_request.dart';
 import '../utils/validators.dart';
+import 'activity_service.dart';
 import 'balance_service.dart';
 import 'expense_service.dart';
 import 'group_service.dart';
+import 'notification_service.dart';
 
 /// Exception thrown by [SettlementService] containing a user-friendly message.
 class SettlementServiceException implements Exception {
@@ -34,11 +38,15 @@ class SettlementService {
     FirebaseAuth? firebaseAuth,
     GroupService? groupService,
     BalanceService? balanceService,
+    ActivityService? activityService,
+    NotificationService? notificationService,
   })  : _firestore = firestore,
         _firebaseAuth = firebaseAuth,
         _groupService = groupService ??
             GroupService(firestore: firestore, firebaseAuth: firebaseAuth),
-        _balanceService = balanceService ?? const BalanceService();
+        _balanceService = balanceService ?? const BalanceService(),
+        _activityService = activityService,
+        _notificationService = notificationService;
 
   /// Subcollection storing approved settlement payments.
   static const String settlementsSubcollection = 'settlements';
@@ -50,6 +58,8 @@ class SettlementService {
   final FirebaseAuth? _firebaseAuth;
   final GroupService _groupService;
   final BalanceService _balanceService;
+  final ActivityService? _activityService;
+  final NotificationService? _notificationService;
 
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
   FirebaseAuth get _auth => _firebaseAuth ?? FirebaseAuth.instance;
@@ -309,6 +319,50 @@ class SettlementService {
           createdBy: uid,
         );
 
+        final activityService = _activityService;
+        final notificationService = _notificationService;
+        GroupActivity? pendingActivity;
+        DocumentReference<Map<String, dynamic>>? activityRef;
+        String? resolvedActorName;
+        String payerName = 'Member';
+        String receiverName = 'Member';
+        if (activityService != null) {
+          resolvedActorName =
+              await activityService.resolveActorDisplayName(actorUid: uid);
+          payerName =
+              await activityService.resolveMemberDisplayName(payerUid);
+          receiverName =
+              await activityService.resolveMemberDisplayName(receiverUid);
+          activityRef = activityService.newActivityDoc(group.id);
+          pendingActivity = activityService.buildActivity(
+            activityId: activityRef.id,
+            groupId: group.id,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            actionType: ActivityActionType.settlementRecorded,
+            targetType: ActivityTargetType.settlement,
+            targetId: settlement.id,
+            description: GroupActivity.buildDescription(
+              actionType: ActivityActionType.settlementRecorded,
+              actorDisplayName: resolvedActorName,
+              subjectName: payerName,
+              targetName: receiverName,
+              formattedAmount: formatAmount(
+                settlement.amount,
+                settlement.currencyCode,
+              ),
+            ),
+          );
+        } else if (notificationService != null) {
+          resolvedActorName =
+              await notificationService.resolveActorDisplayName(actorUid: uid);
+          payerName =
+              await notificationService.resolveActorDisplayName(actorUid: payerUid);
+          receiverName = await notificationService.resolveActorDisplayName(
+            actorUid: receiverUid,
+          );
+        }
+
         await _db.runTransaction<void>((transaction) async {
           final freshGroupSnap = await transaction.get(groupRef);
           if (!freshGroupSnap.exists) {
@@ -343,6 +397,27 @@ class SettlementService {
             'accountingRevision': expectedRevision + 1,
             'updatedAt': FieldValue.serverTimestamp(),
           });
+          if (activityRef != null && pendingActivity != null) {
+            transaction.set(activityRef, pendingActivity.toCreateMap());
+          }
+          if (notificationService != null) {
+            final actorLabel = resolvedActorName ?? 'Member';
+            notificationService.stageNotificationsInTransaction(
+              transaction: transaction,
+              recipientUids: <String>[payerUid, receiverUid],
+              actorUid: uid,
+              actorDisplayName: actorLabel,
+              groupId: group.id,
+              groupName: freshGroup.name,
+              activityId: pendingActivity?.activityId,
+              notificationType: NotificationType.settlementRecorded,
+              title: NotificationType.settlementRecorded.defaultTitle,
+              message:
+                  '$actorLabel recorded settlement of ${formatAmount(settlement.amount, settlement.currencyCode)} ($payerName paid $receiverName) in "${freshGroup.name}".',
+              targetType: ActivityTargetType.settlement,
+              targetId: settlement.id,
+            );
+          }
         });
 
         return settlement;
@@ -438,7 +513,67 @@ class SettlementService {
         status: SettlementRequestStatus.pending,
         requestedBy: uid,
       );
-      await docRef.set(request.toCreateMap());
+      final activityService = _activityService;
+      final notificationService = _notificationService;
+      if (activityService != null || notificationService != null) {
+        String? actorName;
+        GroupActivity? activity;
+        DocumentReference<Map<String, dynamic>>? activityRef;
+        if (activityService != null) {
+          actorName =
+              await activityService.resolveActorDisplayName(actorUid: uid);
+          final payerName =
+              await activityService.resolveMemberDisplayName(payerUid);
+          final receiverName =
+              await activityService.resolveMemberDisplayName(receiverUid);
+          activityRef = activityService.newActivityDoc(group.id);
+          activity = activityService.buildActivity(
+            activityId: activityRef.id,
+            groupId: group.id,
+            actorUid: uid,
+            actorDisplayName: actorName,
+            actionType: ActivityActionType.settlementRequested,
+            targetType: ActivityTargetType.settlement,
+            targetId: request.id,
+            description: GroupActivity.buildDescription(
+              actionType: ActivityActionType.settlementRequested,
+              actorDisplayName: actorName,
+              subjectName: payerName,
+              targetName: receiverName,
+              formattedAmount: formatAmount(request.amount, request.currencyCode),
+            ),
+          );
+        } else if (notificationService != null) {
+          actorName =
+              await notificationService.resolveActorDisplayName(actorUid: uid);
+        }
+        final resolvedActorName = actorName ?? 'Member';
+        final batch = _db.batch();
+        batch.set(docRef, request.toCreateMap());
+        if (activityRef != null && activity != null) {
+          batch.set(activityRef, activity.toCreateMap());
+        }
+        if (notificationService != null) {
+          notificationService.stageNotificationsInBatch(
+            batch: batch,
+            recipientUids: <String>[group.createdBy],
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            groupId: group.id,
+            groupName: group.name,
+            activityId: activity?.activityId,
+            notificationType: NotificationType.settlementRequested,
+            title: NotificationType.settlementRequested.defaultTitle,
+            message:
+                '$resolvedActorName requested a settlement of ${formatAmount(request.amount, request.currencyCode)} in "${group.name}".',
+            targetType: ActivityTargetType.settlement,
+            targetId: request.id,
+          );
+        }
+        await batch.commit();
+      } else {
+        await docRef.set(request.toCreateMap());
+      }
       return request;
     } on FirebaseException catch (e) {
       throw SettlementServiceException(mapSettlementError(e), code: e.code);
@@ -553,6 +688,51 @@ class SettlementService {
           createdBy: uid,
         );
 
+        final activityService = _activityService;
+        final notificationService = _notificationService;
+        GroupActivity? pendingActivity;
+        DocumentReference<Map<String, dynamic>>? activityRef;
+        String? resolvedActorName;
+        String payerName = 'Member';
+        String receiverName = 'Member';
+        if (activityService != null) {
+          resolvedActorName =
+              await activityService.resolveActorDisplayName(actorUid: uid);
+          payerName =
+              await activityService.resolveMemberDisplayName(request.paidBy);
+          receiverName = await activityService
+              .resolveMemberDisplayName(request.receivedBy);
+          activityRef = activityService.newActivityDoc(group.id);
+          pendingActivity = activityService.buildActivity(
+            activityId: activityRef.id,
+            groupId: group.id,
+            actorUid: uid,
+            actorDisplayName: resolvedActorName,
+            actionType: ActivityActionType.settlementApproved,
+            targetType: ActivityTargetType.settlement,
+            targetId: settlement.id,
+            description: GroupActivity.buildDescription(
+              actionType: ActivityActionType.settlementApproved,
+              actorDisplayName: resolvedActorName,
+              subjectName: payerName,
+              targetName: receiverName,
+              formattedAmount: formatAmount(
+                settlement.amount,
+                settlement.currencyCode,
+              ),
+            ),
+          );
+        } else if (notificationService != null) {
+          resolvedActorName =
+              await notificationService.resolveActorDisplayName(actorUid: uid);
+          payerName = await notificationService.resolveActorDisplayName(
+            actorUid: request.paidBy,
+          );
+          receiverName = await notificationService.resolveActorDisplayName(
+            actorUid: request.receivedBy,
+          );
+        }
+
         await _db.runTransaction<void>((transaction) async {
           final freshGroupSnap = await transaction.get(groupRef);
           if (!freshGroupSnap.exists) {
@@ -619,6 +799,31 @@ class SettlementService {
             'accountingRevision': expectedRevision + 1,
             'updatedAt': FieldValue.serverTimestamp(),
           });
+          if (activityRef != null && pendingActivity != null) {
+            transaction.set(activityRef, pendingActivity.toCreateMap());
+          }
+          if (notificationService != null) {
+            final actorLabel = resolvedActorName ?? 'Member';
+            notificationService.stageNotificationsInTransaction(
+              transaction: transaction,
+              recipientUids: <String>[
+                freshRequest.requestedBy,
+                freshRequest.paidBy,
+                freshRequest.receivedBy,
+              ],
+              actorUid: uid,
+              actorDisplayName: actorLabel,
+              groupId: group.id,
+              groupName: freshGroup.name,
+              activityId: pendingActivity?.activityId,
+              notificationType: NotificationType.settlementApproved,
+              title: NotificationType.settlementApproved.defaultTitle,
+              message:
+                  '$actorLabel approved settlement of ${formatAmount(settlement.amount, settlement.currencyCode)} ($payerName paid $receiverName) in "${freshGroup.name}".',
+              targetType: ActivityTargetType.settlement,
+              targetId: settlement.id,
+            );
+          }
         });
 
         return settlement;
@@ -679,8 +884,58 @@ class SettlementService {
     }
 
     try {
+      final activityService = _activityService;
+      final notificationService = _notificationService;
       final groupRef = _groupDoc(group.id);
       final requestRef = _requestsCollection(group.id).doc(trimmedRequestId);
+
+      // Resolve activity/notification metadata outside the transaction so the
+      // transaction only performs transactional document reads before writes.
+      GroupActivity? pendingActivity;
+      DocumentReference<Map<String, dynamic>>? activityRef;
+      SettlementRequest? preReq;
+      String? resolvedActorName;
+      if (activityService != null || notificationService != null) {
+        final preSnap = await requestRef.get();
+        if (preSnap.exists) {
+          final loadedReq =
+              SettlementRequest.fromDocument(preSnap, groupId: group.id);
+          if (loadedReq.status == SettlementRequestStatus.pending) {
+            preReq = loadedReq;
+            if (activityService != null) {
+              resolvedActorName =
+                  await activityService.resolveActorDisplayName(actorUid: uid);
+              final payerName = await activityService
+                  .resolveMemberDisplayName(loadedReq.paidBy);
+              final receiverName = await activityService
+                  .resolveMemberDisplayName(loadedReq.receivedBy);
+              activityRef = activityService.newActivityDoc(group.id);
+              pendingActivity = activityService.buildActivity(
+                activityId: activityRef.id,
+                groupId: group.id,
+                actorUid: uid,
+                actorDisplayName: resolvedActorName,
+                actionType: ActivityActionType.settlementRejected,
+                targetType: ActivityTargetType.settlement,
+                targetId: loadedReq.id,
+                description: GroupActivity.buildDescription(
+                  actionType: ActivityActionType.settlementRejected,
+                  actorDisplayName: resolvedActorName,
+                  subjectName: payerName,
+                  targetName: receiverName,
+                  formattedAmount: formatAmount(
+                    loadedReq.amount,
+                    loadedReq.currencyCode,
+                  ),
+                ),
+              );
+            } else if (notificationService != null) {
+              resolvedActorName = await notificationService
+                  .resolveActorDisplayName(actorUid: uid);
+            }
+          }
+        }
+      }
 
       await _db.runTransaction<void>((transaction) async {
         final freshGroupSnap = await transaction.get(groupRef);
@@ -722,6 +977,31 @@ class SettlementService {
           'reviewedAt': FieldValue.serverTimestamp(),
           'rejectionReason': trimmedReason.isEmpty ? null : trimmedReason,
         });
+        if (activityRef != null && pendingActivity != null) {
+          transaction.set(activityRef, pendingActivity.toCreateMap());
+        }
+        if (notificationService != null && preReq != null) {
+          final actorLabel = resolvedActorName ?? 'Member';
+          notificationService.stageNotificationsInTransaction(
+            transaction: transaction,
+            recipientUids: <String>[
+              freshRequest.requestedBy,
+              freshRequest.paidBy,
+              freshRequest.receivedBy,
+            ],
+            actorUid: uid,
+            actorDisplayName: actorLabel,
+            groupId: group.id,
+            groupName: freshGroup.name,
+            activityId: pendingActivity?.activityId,
+            notificationType: NotificationType.settlementRejected,
+            title: NotificationType.settlementRejected.defaultTitle,
+            message:
+                '$actorLabel rejected settlement request of ${formatAmount(freshRequest.amount, freshRequest.currencyCode)} in "${freshGroup.name}".',
+            targetType: ActivityTargetType.settlement,
+            targetId: freshRequest.id,
+          );
+        }
       });
     } on FirebaseException catch (e) {
       throw SettlementServiceException(mapSettlementError(e), code: e.code);
