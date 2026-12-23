@@ -2,7 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/group.dart';
+import '../models/user_profile.dart';
 import '../utils/validators.dart';
+import 'firestore_service.dart';
 
 /// Exception thrown by [GroupService] containing a user-friendly error message.
 class GroupServiceException implements Exception {
@@ -20,14 +22,18 @@ class GroupService {
   GroupService({
     FirebaseFirestore? firestore,
     FirebaseAuth? firebaseAuth,
+    FirestoreService? firestoreService,
   })  : _firestore = firestore,
-        _firebaseAuth = firebaseAuth;
+        _firebaseAuth = firebaseAuth,
+        _firestoreService =
+            firestoreService ?? FirestoreService(firestore: firestore);
 
   /// Top-level Firestore collection storing group documents.
   static const String groupsCollection = 'groups';
 
   final FirebaseFirestore? _firestore;
   final FirebaseAuth? _firebaseAuth;
+  final FirestoreService _firestoreService;
 
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
   FirebaseAuth get _auth => _firebaseAuth ?? FirebaseAuth.instance;
@@ -299,6 +305,158 @@ class GroupService {
     } catch (_) {
       throw const GroupServiceException(
         'Could not delete the group. Please try again.',
+      );
+    }
+  }
+
+  /// Adds an existing registered SplitMate user to [groupId] by [email].
+  ///
+  /// Only the group creator may add members. Returns the added [UserProfile].
+  Future<UserProfile> addMemberByEmail({
+    required String groupId,
+    required String email,
+  }) async {
+    final uid = _requireCurrentUid();
+    final trimmedGroupId = groupId.trim();
+    if (trimmedGroupId.isEmpty) {
+      throw const GroupServiceException(
+        'Invalid group ID.',
+        code: 'invalid-argument',
+      );
+    }
+
+    final normalizedEmail = Validators.normalizeEmail(email);
+    final emailError = Validators.email(normalizedEmail);
+    if (emailError != null) {
+      throw GroupServiceException(emailError, code: 'invalid-argument');
+    }
+
+    try {
+      final docRef = _groups.doc(trimmedGroupId);
+      final snapshot = await docRef.get();
+      if (!snapshot.exists) {
+        throw const GroupServiceException(
+          'This group could not be found.',
+          code: 'not-found',
+        );
+      }
+
+      final existing = Group.fromDocument(snapshot);
+      if (existing.createdBy != uid) {
+        throw const GroupServiceException(
+          'Only the group creator can add members.',
+          code: 'permission-denied',
+        );
+      }
+
+      final profile = await _firestoreService.findUserByEmail(normalizedEmail);
+      if (profile == null) {
+        throw const GroupServiceException(
+          'No SplitMate account found with this email.',
+          code: 'not-found',
+        );
+      }
+
+      if (profile.uid == existing.createdBy) {
+        throw const GroupServiceException(
+          'The group creator is already a member of this group.',
+          code: 'already-exists',
+        );
+      }
+
+      if (existing.memberIds.contains(profile.uid)) {
+        throw const GroupServiceException(
+          'This user is already a member of this group.',
+          code: 'already-exists',
+        );
+      }
+
+      await docRef.update(<String, dynamic>{
+        'memberIds': FieldValue.arrayUnion(<String>[profile.uid]),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      return profile;
+    } on FirebaseException catch (e) {
+      throw GroupServiceException(mapGroupError(e), code: e.code);
+    } on FirestoreServiceException catch (e) {
+      throw GroupServiceException(e.message, code: e.code);
+    } on GroupServiceException {
+      rethrow;
+    } catch (_) {
+      throw const GroupServiceException(
+        'Could not add the member. Please try again.',
+      );
+    }
+  }
+
+  /// Removes [memberUid] from [groupId].
+  ///
+  /// Only the group creator may remove members, and the creator cannot be removed.
+  Future<void> removeMember({
+    required String groupId,
+    required String memberUid,
+  }) async {
+    final uid = _requireCurrentUid();
+    final trimmedGroupId = groupId.trim();
+    if (trimmedGroupId.isEmpty) {
+      throw const GroupServiceException(
+        'Invalid group ID.',
+        code: 'invalid-argument',
+      );
+    }
+
+    final trimmedMemberUid = memberUid.trim();
+    if (trimmedMemberUid.isEmpty) {
+      throw const GroupServiceException(
+        'Invalid member ID.',
+        code: 'invalid-argument',
+      );
+    }
+
+    try {
+      final docRef = _groups.doc(trimmedGroupId);
+      final snapshot = await docRef.get();
+      if (!snapshot.exists) {
+        throw const GroupServiceException(
+          'This group could not be found.',
+          code: 'not-found',
+        );
+      }
+
+      final existing = Group.fromDocument(snapshot);
+      if (existing.createdBy != uid) {
+        throw const GroupServiceException(
+          'Only the group creator can remove members.',
+          code: 'permission-denied',
+        );
+      }
+
+      if (trimmedMemberUid == existing.createdBy) {
+        throw const GroupServiceException(
+          'The group creator cannot be removed from the group.',
+          code: 'invalid-argument',
+        );
+      }
+
+      if (!existing.memberIds.contains(trimmedMemberUid)) {
+        throw const GroupServiceException(
+          'This user is not a member of this group.',
+          code: 'not-found',
+        );
+      }
+
+      await docRef.update(<String, dynamic>{
+        'memberIds': FieldValue.arrayRemove(<String>[trimmedMemberUid]),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (e) {
+      throw GroupServiceException(mapGroupError(e), code: e.code);
+    } on GroupServiceException {
+      rethrow;
+    } catch (_) {
+      throw const GroupServiceException(
+        'Could not remove the member. Please try again.',
       );
     }
   }

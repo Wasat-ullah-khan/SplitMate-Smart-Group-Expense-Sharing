@@ -44,7 +44,8 @@ class _SplitMateAppState extends State<SplitMateApp> {
     _themeController = widget.themeController ?? ThemeController();
     _authService = widget.authService ?? AuthService();
     _firestoreService = widget.firestoreService ?? FirestoreService();
-    _groupService = widget.groupService ?? GroupService();
+    _groupService = widget.groupService ??
+        GroupService(firestoreService: _firestoreService);
     _expenseService = widget.expenseService ??
         ExpenseService(groupService: _groupService);
   }

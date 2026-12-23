@@ -8,9 +8,11 @@ import '../services/auth_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../services/group_service.dart';
+import '../utils/validators.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
+import '../widgets/custom_text_field.dart';
 import '../widgets/loading_indicator.dart';
 
 /// Displays detailed information, members, expenses, and creator actions for a group.
@@ -46,8 +48,10 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   bool _isLoading = true;
   bool _isLoadingMembers = false;
   bool _isDeleting = false;
+  String? _removingMemberUid;
   String? _errorMessage;
   String? _actionErrorMessage;
+  String? _membersErrorMessage;
 
   @override
   void initState() {
@@ -80,7 +84,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
         _isLoading = false;
       });
       await Future.wait([
-        _loadMemberProfiles(fetched.memberIds),
+        _loadMemberProfiles(fetched),
         _loadExpensesTotal(fetched.id),
       ]);
     } on GroupServiceException catch (e) {
@@ -98,27 +102,75 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     }
   }
 
-  Future<void> _loadMemberProfiles(List<String> memberIds) async {
-    if (memberIds.isEmpty) return;
+  Future<void> _loadMemberProfiles(Group group) async {
+    final uidsToLoad = _orderedMemberUids(group);
+    if (uidsToLoad.isEmpty) return;
 
     setState(() {
       _isLoadingMembers = true;
+      _membersErrorMessage = null;
     });
 
     final profiles = <String, UserProfile?>{};
-    for (final uid in memberIds) {
+    String? firstError;
+    for (final uid in uidsToLoad) {
       try {
         profiles[uid] = await widget.firestoreService.getUserProfile(uid);
+      } on FirestoreServiceException catch (e) {
+        profiles[uid] = null;
+        firstError ??= e.message;
       } catch (_) {
         profiles[uid] = null;
+        firstError ??= 'Could not load some member profiles. Please try again.';
       }
     }
 
     if (!mounted) return;
     setState(() {
       _memberProfiles = profiles;
+      _membersErrorMessage = firstError;
       _isLoadingMembers = false;
     });
+  }
+
+  ({String displayName, String email}) _resolveMemberIdentity({
+    required String uid,
+    required bool isAdmin,
+  }) {
+    final profile = _memberProfiles[uid];
+    final currentUser = widget.authService.currentUser;
+    final isCurrentUser = currentUser != null && currentUser.uid == uid;
+
+    final profileName = profile?.displayName.trim() ?? '';
+    final authName = isCurrentUser ? (currentUser.displayName?.trim() ?? '') : '';
+    final displayName = profileName.isNotEmpty
+        ? profileName
+        : (authName.isNotEmpty
+            ? authName
+            : (isAdmin ? 'Name unavailable' : 'Member'));
+
+    final profileEmail = profile?.email.trim() ?? '';
+    final authEmail = isCurrentUser ? (currentUser.email?.trim() ?? '') : '';
+    final email = profileEmail.isNotEmpty
+        ? profileEmail
+        : (authEmail.isNotEmpty ? authEmail : 'Email unavailable');
+
+    return (displayName: displayName, email: email);
+  }
+
+  List<String> _orderedMemberUids(Group group) {
+    final creatorUid = group.createdBy.trim();
+    final ordered = <String>[];
+    if (creatorUid.isNotEmpty) {
+      ordered.add(creatorUid);
+    }
+    for (final rawUid in group.memberIds) {
+      final uid = rawUid.trim();
+      if (uid.isNotEmpty && !ordered.contains(uid)) {
+        ordered.add(uid);
+      }
+    }
+    return ordered;
   }
 
   Future<void> _loadExpensesTotal(String groupId) async {
@@ -172,6 +224,100 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     );
     if (mounted) {
       await _loadExpensesTotal(group.id);
+    }
+  }
+
+  Future<void> _showAddMemberDialog() async {
+    final group = _group;
+    if (group == null || _isDeleting || _removingMemberUid != null) return;
+
+    final addedProfile = await showDialog<UserProfile>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _AddMemberDialog(
+        groupId: group.id,
+        groupService: widget.groupService,
+      ),
+    );
+
+    if (addedProfile == null || !mounted) return;
+    final label = addedProfile.displayName.trim().isNotEmpty
+        ? addedProfile.displayName.trim()
+        : addedProfile.email;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$label was added to the group.')),
+    );
+    await _loadGroup();
+  }
+
+  Future<void> _confirmRemoveMember({
+    required String memberUid,
+    required String displayName,
+  }) async {
+    final group = _group;
+    if (group == null ||
+        memberUid == group.createdBy ||
+        _isDeleting ||
+        _removingMemberUid != null) {
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          title: const Text('Remove Member'),
+          content: Text(
+            'Are you sure you want to remove "$displayName" from "${group.name}"?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: TextButton.styleFrom(foregroundColor: colorScheme.error),
+              child: const Text('Remove'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _removingMemberUid = memberUid;
+      _actionErrorMessage = null;
+    });
+
+    try {
+      await widget.groupService.removeMember(
+        groupId: group.id,
+        memberUid: memberUid,
+      );
+      if (!mounted) return;
+      setState(() {
+        _removingMemberUid = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$displayName was removed from the group.')),
+      );
+      await _loadGroup();
+    } on GroupServiceException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _removingMemberUid = null;
+        _actionErrorMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _removingMemberUid = null;
+        _actionErrorMessage = 'Could not remove the member. Please try again.';
+      });
     }
   }
 
@@ -436,6 +582,22 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
+                      if (_membersErrorMessage != null && !_isLoadingMembers) ...[
+                        AuthStatusBanner(
+                          message: _membersErrorMessage!,
+                          isError: true,
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => _loadMemberProfiles(group),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Retry Loading Members'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       if (_isLoadingMembers)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 12),
@@ -443,18 +605,47 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                             message: 'Loading members...',
                           ),
                         )
+                      else if (_orderedMemberUids(group).isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'No members found in this group.',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        )
                       else
-                        ...group.memberIds.map((uid) {
-                          final profile = _memberProfiles[uid];
-                          final rawName = profile?.displayName.trim() ?? '';
-                          final displayName =
-                              rawName.isNotEmpty ? rawName : 'Member';
-                          final isAdmin = uid == group.createdBy;
-                          return _MemberTile(
-                            displayName: displayName,
+                        ..._orderedMemberUids(group).map((uid) {
+                          final isAdmin = uid == group.createdBy.trim();
+                          final identity = _resolveMemberIdentity(
+                            uid: uid,
                             isAdmin: isAdmin,
                           );
+                          final isRemovingThis = _removingMemberUid == uid;
+                          return _MemberTile(
+                            displayName: identity.displayName,
+                            email: identity.email,
+                            isAdmin: isAdmin,
+                            isRemoving: isRemovingThis,
+                            onRemove: (isCreator && !isAdmin)
+                                ? () => _confirmRemoveMember(
+                                      memberUid: uid,
+                                      displayName: identity.displayName,
+                                    )
+                                : null,
+                          );
                         }),
+                      if (isCreator) ...[
+                        const SizedBox(height: 14),
+                        CustomButton(
+                          label: 'Add Member',
+                          icon: Icons.person_add_outlined,
+                          isOutlined: true,
+                          onPressed:
+                              (_isDeleting || _removingMemberUid != null)
+                                  ? null
+                                  : _showAddMemberDialog,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -603,11 +794,17 @@ class _InfoRow extends StatelessWidget {
 class _MemberTile extends StatelessWidget {
   const _MemberTile({
     required this.displayName,
+    required this.email,
     required this.isAdmin,
+    this.isRemoving = false,
+    this.onRemove,
   });
 
   final String displayName;
+  final String email;
   final bool isAdmin;
+  final bool isRemoving;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -618,8 +815,9 @@ class _MemberTile extends StatelessWidget {
         : 'M';
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           CircleAvatar(
             radius: 18,
@@ -634,28 +832,178 @@ class _MemberTile extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              displayName,
-              style: theme.textTheme.titleMedium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  email,
+                  style: theme.textTheme.bodyMedium,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
-          if (isAdmin)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                'Group Admin',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: (isAdmin ? colorScheme.primary : colorScheme.secondary)
+                  .withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              isAdmin ? 'Group Admin' : 'Member',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: isAdmin ? colorScheme.primary : colorScheme.secondary,
+                fontWeight: FontWeight.w600,
               ),
             ),
+          ),
+          if (onRemove != null) ...[
+            const SizedBox(width: 4),
+            isRemoving
+                ? const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : IconButton(
+                    tooltip: 'Remove $displayName',
+                    onPressed: onRemove,
+                    color: colorScheme.error,
+                    icon: const Icon(Icons.person_remove_outlined, size: 20),
+                  ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _AddMemberDialog extends StatefulWidget {
+  const _AddMemberDialog({
+    required this.groupId,
+    required this.groupService,
+  });
+
+  final String groupId;
+  final GroupService groupService;
+
+  @override
+  State<_AddMemberDialog> createState() => _AddMemberDialogState();
+}
+
+class _AddMemberDialogState extends State<_AddMemberDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _emailController = TextEditingController();
+  bool _isSubmitting = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+
+    final isValid = _formKey.currentState?.validate() ?? false;
+    if (!isValid) return;
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final added = await widget.groupService.addMemberByEmail(
+        groupId: widget.groupId,
+        email: _emailController.text,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(added);
+    } on GroupServiceException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = 'Could not add the member. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Member'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Enter the email address of an existing SplitMate user.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 16),
+              CustomTextField(
+                label: 'Email Address',
+                hintText: 'member@example.com',
+                controller: _emailController,
+                validator: Validators.email,
+                keyboardType: TextInputType.emailAddress,
+                prefixIcon: Icons.email_outlined,
+                enabled: !_isSubmitting,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 12),
+                AuthStatusBanner(message: _errorMessage!, isError: true),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed:
+              _isSubmitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(0, 42),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+          ),
+          onPressed: _isSubmitting ? null : _submit,
+          child: _isSubmitting
+              ? const SizedBox(
+                  height: 18,
+                  width: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Add Member'),
+        ),
+      ],
     );
   }
 }

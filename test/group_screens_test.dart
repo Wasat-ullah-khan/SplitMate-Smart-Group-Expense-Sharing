@@ -291,7 +291,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Study Group'), findsOneWidget);
+    // Missing profile for non-current creator uses explicit fallback, not generic "Member".
+    expect(find.text('Name unavailable'), findsOneWidget);
+    expect(find.text('Email unavailable'), findsOneWidget);
+    expect(find.text('Group Admin'), findsOneWidget);
+    // Current user (uid-1) is shown as Member with their own profile.
+    expect(find.text('Ali Khan'), findsOneWidget);
     expect(find.text('Member'), findsOneWidget);
+    expect(find.text('Add Member'), findsNothing);
     expect(find.text('Edit Group'), findsNothing);
     expect(find.text('Delete Group'), findsNothing);
   });

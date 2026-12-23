@@ -95,6 +95,38 @@ class FirestoreService {
     }
   }
 
+  /// Searches the `users` collection for an exact normalized [email] match.
+  ///
+  /// Returns the matching [UserProfile], or `null` if no account is found.
+  Future<UserProfile?> findUserByEmail(String email) async {
+    final normalizedEmail = Validators.normalizeEmail(email);
+    if (normalizedEmail.isEmpty) {
+      throw const FirestoreServiceException(
+        'Please enter a valid email address.',
+        code: 'invalid-argument',
+      );
+    }
+
+    try {
+      final querySnapshot = await _db
+          .collection(usersCollection)
+          .where('email', isEqualTo: normalizedEmail)
+          .limit(1)
+          .get();
+      if (querySnapshot.docs.isEmpty) {
+        return null;
+      }
+      return UserProfile.fromDocument(querySnapshot.docs.first);
+    } on FirebaseException catch (e) {
+      throw FirestoreServiceException(mapFirestoreError(e), code: e.code);
+    } catch (e) {
+      if (e is FirestoreServiceException) rethrow;
+      throw const FirestoreServiceException(
+        'Could not search for user account. Please try again.',
+      );
+    }
+  }
+
   /// Updates editable profile fields for `users/{uid}` and refreshes `updatedAt`.
   Future<void> updateUserProfile({
     required String uid,
