@@ -171,13 +171,13 @@ void main() {
       ),
     );
     fakeAuth.emitUser(fakeAuth.currentUser);
-    await tester.pumpAndSettle();
-
-    final myGroupsBtn = find.widgetWithText(ElevatedButton, 'My Groups');
-    await tester.ensureVisible(myGroupsBtn);
-    await tester.tap(myGroupsBtn);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    navigator.pushNamed(AppRoutes.groups);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
   }
 
   testWidgets('My Groups shows loading state then empty state',
@@ -284,7 +284,8 @@ void main() {
       ),
     );
     fakeAuth.emitUser(fakeAuth.currentUser);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     navigator.pushNamed(AppRoutes.groupDetails, arguments: sharedGroup);

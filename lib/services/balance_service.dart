@@ -1,27 +1,33 @@
 import '../models/expense.dart';
 import '../models/group.dart';
 import '../models/group_balance.dart';
+import '../models/settlement.dart';
 
 /// Pure calculation service for per-group member balances and simplified debt
 /// suggestions. All arithmetic is performed in integer minor units (cents/paise).
 class BalanceService {
   const BalanceService();
 
-  /// Calculates each member's total paid, total share, net balance, and
-  /// suggested transfers for [group] from its current [expenses].
+  /// Calculates each member's total paid, total share, net balance (including
+  /// any recorded [settlements]), and suggested transfers for [group] from its
+  /// current [expenses].
   ///
-  /// - Only expenses belonging to [group.id] (or with an empty `groupId`) are
-  ///   included so different groups remain strictly independent.
-  /// - Expenses whose currency does not match [group.currencyCode] are excluded
-  ///   and counted in [GroupBalanceSummary.ignoredCurrencyMismatchCount] so
-  ///   different currencies are never combined.
+  /// - Only expenses and settlements belonging to [group.id] (or with an empty
+  ///   `groupId`) are included so different groups remain strictly independent.
+  /// - Expenses or settlements whose currency does not match
+  ///   [group.currencyCode] are excluded and counted so different currencies
+  ///   are never combined.
   /// - Includes the group creator and all current members even if they have no
   ///   expenses.
   /// - Credits `paidBy` for the full expense amount even when the payer is not
   ///   listed as a participant in `splits`.
+  /// - For a settlement where `paidBy` sends `amount` to `receivedBy`,
+  ///   `paidBy`'s net balance increases by `amount` and `receivedBy`'s net
+  ///   balance decreases by `amount`.
   GroupBalanceSummary calculateGroupBalances({
     required Group group,
     required List<Expense> expenses,
+    List<Settlement> settlements = const <Settlement>[],
   }) {
     final normalizedGroupId = group.id.trim();
     final groupCurrency = group.currencyCode.trim().toUpperCase();
@@ -29,6 +35,7 @@ class BalanceService {
     final orderedUids = <String>[];
     final paidMinor = <String, int>{};
     final shareMinor = <String, int>{};
+    final settlementAdjMinor = <String, int>{};
 
     void ensureMember(String rawUid) {
       final uid = rawUid.trim();
@@ -37,6 +44,7 @@ class BalanceService {
         orderedUids.add(uid);
         paidMinor[uid] = 0;
         shareMinor[uid] = 0;
+        settlementAdjMinor[uid] = 0;
       }
     }
 
@@ -82,15 +90,67 @@ class BalanceService {
       }
     }
 
-    final memberBalances = orderedUids
-        .map(
-          (uid) => MemberBalance(
-            uid: uid,
-            totalPaidMinor: paidMinor[uid] ?? 0,
-            totalShareMinor: shareMinor[uid] ?? 0,
-          ),
-        )
-        .toList(growable: false);
+    var totalSettlementsMinor = 0;
+    var ignoredSettlementCurrencyMismatchCount = 0;
+
+    for (final settlement in settlements) {
+      if (settlement.status != SettlementStatus.approved) {
+        continue;
+      }
+
+      final settlementGroupId = settlement.groupId.trim();
+      if (settlementGroupId.isNotEmpty &&
+          normalizedGroupId.isNotEmpty &&
+          settlementGroupId != normalizedGroupId) {
+        continue;
+      }
+
+      final settlementCurrency = settlement.currencyCode.trim().toUpperCase();
+      if (settlementCurrency != groupCurrency) {
+        ignoredSettlementCurrencyMismatchCount++;
+        continue;
+      }
+
+      final amountMinor = amountToMinorUnits(settlement.amount);
+      final payerUid = settlement.paidBy.trim();
+      final receiverUid = settlement.receivedBy.trim();
+      if (amountMinor <= 0 ||
+          payerUid.isEmpty ||
+          receiverUid.isEmpty ||
+          payerUid == receiverUid) {
+        continue;
+      }
+
+      ensureMember(payerUid);
+      ensureMember(receiverUid);
+      totalSettlementsMinor += amountMinor;
+      settlementAdjMinor[payerUid] =
+          (settlementAdjMinor[payerUid] ?? 0) + amountMinor;
+      settlementAdjMinor[receiverUid] =
+          (settlementAdjMinor[receiverUid] ?? 0) - amountMinor;
+    }
+
+    var hasSettlementInconsistency = false;
+    final memberBalances = orderedUids.map((uid) {
+      final paid = paidMinor[uid] ?? 0;
+      final share = shareMinor[uid] ?? 0;
+      final adjustment = settlementAdjMinor[uid] ?? 0;
+      final balance = MemberBalance(
+        uid: uid,
+        totalPaidMinor: paid,
+        totalShareMinor: share,
+        settlementsAdjustmentMinor: adjustment,
+      );
+      if (adjustment != 0) {
+        final expenseNet = balance.expenseNetBalanceMinor;
+        final finalNet = balance.netBalanceMinor;
+        if ((expenseNet <= 0 && finalNet > 0) ||
+            (expenseNet >= 0 && finalNet < 0)) {
+          hasSettlementInconsistency = true;
+        }
+      }
+      return balance;
+    }).toList(growable: false);
 
     final suggestions = simplifyDebts(memberBalances);
 
@@ -98,9 +158,13 @@ class BalanceService {
       groupId: normalizedGroupId,
       currencyCode: groupCurrency,
       totalExpensesMinor: totalExpensesMinor,
+      totalSettlementsMinor: totalSettlementsMinor,
       memberBalances: List<MemberBalance>.unmodifiable(memberBalances),
       suggestions: List<DebtSuggestion>.unmodifiable(suggestions),
       ignoredCurrencyMismatchCount: ignoredCurrencyMismatchCount,
+      ignoredSettlementCurrencyMismatchCount:
+          ignoredSettlementCurrencyMismatchCount,
+      hasSettlementInconsistency: hasSettlementInconsistency,
     );
   }
 

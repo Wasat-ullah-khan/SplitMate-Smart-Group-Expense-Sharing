@@ -21,14 +21,23 @@ class MemberBalance {
     required this.uid,
     required this.totalPaidMinor,
     required this.totalShareMinor,
+    this.settlementsAdjustmentMinor = 0,
   });
 
   final String uid;
   final int totalPaidMinor;
   final int totalShareMinor;
 
+  /// Net effect of recorded settlements in minor units: positive when this
+  /// member sent settlement payments, negative when they received them.
+  final int settlementsAdjustmentMinor;
+
+  /// Expense-only net balance before applying settlements.
+  int get expenseNetBalanceMinor => totalPaidMinor - totalShareMinor;
+
   /// Net balance in minor units: positive gets money back, negative owes money.
-  int get netBalanceMinor => totalPaidMinor - totalShareMinor;
+  int get netBalanceMinor =>
+      (totalPaidMinor - totalShareMinor) + settlementsAdjustmentMinor;
 
   double get totalPaid => minorUnitsToAmount(totalPaidMinor);
   double get totalShare => minorUnitsToAmount(totalShareMinor);
@@ -64,19 +73,30 @@ class GroupBalanceSummary {
     required this.groupId,
     required this.currencyCode,
     required this.totalExpensesMinor,
+    this.totalSettlementsMinor = 0,
     required this.memberBalances,
     required this.suggestions,
     this.ignoredCurrencyMismatchCount = 0,
+    this.ignoredSettlementCurrencyMismatchCount = 0,
+    this.hasSettlementInconsistency = false,
   });
 
   final String groupId;
   final String currencyCode;
   final int totalExpensesMinor;
+  final int totalSettlementsMinor;
   final List<MemberBalance> memberBalances;
   final List<DebtSuggestion> suggestions;
   final int ignoredCurrencyMismatchCount;
+  final int ignoredSettlementCurrencyMismatchCount;
+
+  /// True when an expense edit or deletion caused previously recorded
+  /// settlements to push at least one member past zero in the opposite
+  /// direction. Balances remain exact and zero-sum; the UI surfaces a warning.
+  final bool hasSettlementInconsistency;
 
   double get totalExpenses => minorUnitsToAmount(totalExpensesMinor);
+  double get totalSettlements => minorUnitsToAmount(totalSettlementsMinor);
 
   /// Number of members whose net balance is non-zero.
   int get outstandingMemberCount =>

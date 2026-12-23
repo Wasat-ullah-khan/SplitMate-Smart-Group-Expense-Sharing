@@ -15,11 +15,14 @@ import '../screens/group_details_screen.dart';
 import '../screens/login_screen.dart';
 import '../screens/my_groups_screen.dart';
 import '../screens/placeholder_screen.dart';
+import '../screens/record_settlement_screen.dart';
 import '../screens/register_screen.dart';
+import '../screens/settlement_history_screen.dart';
 import '../services/auth_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../services/group_service.dart';
+import '../services/settlement_service.dart';
 
 /// Route arguments for [AddExpenseScreen] (used for both add and edit modes).
 class AddExpenseArgs {
@@ -63,6 +66,8 @@ class AppRoutes {
   static const String expenseDetails = '/groups/expenses/details';
   static const String editExpense = '/groups/expenses/edit';
   static const String groupBalances = '/groups/balances';
+  static const String settlementHistory = '/groups/settlements';
+  static const String recordSettlement = '/groups/settlements/record';
   static const String expenses = '/expenses';
   static const String settlements = '/settlements';
   static const String reports = '/reports';
@@ -85,6 +90,7 @@ class AppRoutes {
     required FirestoreService firestoreService,
     required GroupService groupService,
     required ExpenseService expenseService,
+    SettlementService? settlementService,
     required VoidCallback onToggleTheme,
   }) {
     if (settings.name == welcome || settings.name == dashboard) {
@@ -97,6 +103,9 @@ class AppRoutes {
           authenticatedBuilder: (_) => DashboardScreen(
             authService: authService,
             firestoreService: firestoreService,
+            groupService: groupService,
+            expenseService: expenseService,
+            settlementService: settlementService,
             onToggleTheme: onToggleTheme,
           ),
         ),
@@ -348,6 +357,66 @@ class AppRoutes {
             firestoreService: firestoreService,
             groupService: groupService,
             expenseService: expenseService,
+            settlementService: settlementService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == settlementHistory) {
+      final args = settings.arguments;
+      if (args is! Group || settlementService == null) {
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const PlaceholderScreen(
+            title: 'Group Not Found',
+            icon: Icons.error_outline_rounded,
+            subtitle: 'No valid group was specified.',
+          ),
+        );
+      }
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => SettlementHistoryScreen(
+            group: args,
+            authService: authService,
+            firestoreService: firestoreService,
+            settlementService: settlementService,
+            onToggleTheme: onToggleTheme,
+          ),
+        ),
+      );
+    }
+
+    if (settings.name == recordSettlement) {
+      final args = settings.arguments;
+      if (args is! Group || settlementService == null) {
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => const PlaceholderScreen(
+            title: 'Group Not Found',
+            icon: Icons.error_outline_rounded,
+            subtitle: 'No valid group was specified.',
+          ),
+        );
+      }
+      return MaterialPageRoute<bool?>(
+        settings: settings,
+        builder: (_) => AuthGate(
+          authService: authService,
+          firestoreService: firestoreService,
+          onToggleTheme: onToggleTheme,
+          authenticatedBuilder: (_) => RecordSettlementScreen(
+            group: args,
+            authService: authService,
+            firestoreService: firestoreService,
+            expenseService: expenseService,
+            settlementService: settlementService,
             onToggleTheme: onToggleTheme,
           ),
         ),

@@ -6,12 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:splitmate/app.dart';
 import 'package:splitmate/models/expense.dart';
 import 'package:splitmate/models/group.dart';
+import 'package:splitmate/models/settlement.dart';
+import 'package:splitmate/models/settlement_request.dart';
 import 'package:splitmate/models/user_profile.dart';
 import 'package:splitmate/navigation/app_routes.dart';
 import 'package:splitmate/services/auth_service.dart';
 import 'package:splitmate/services/expense_service.dart';
 import 'package:splitmate/services/firestore_service.dart';
 import 'package:splitmate/services/group_service.dart';
+import 'package:splitmate/services/settlement_service.dart';
 
 class _TestUser implements User {
   _TestUser({required this.uid});
@@ -116,6 +119,16 @@ class _FakeExpenseService extends ExpenseService {
   }
 }
 
+class _FakeSettlementService extends SettlementService {
+  @override
+  Stream<List<Settlement>> watchGroupSettlements(String groupId) =>
+      Stream.value(const <Settlement>[]);
+
+  @override
+  Stream<List<SettlementRequest>> watchGroupSettlementRequests(String groupId) =>
+      Stream.value(const <SettlementRequest>[]);
+}
+
 void main() {
   late _FakeAuthService authService;
   late _FakeFirestoreService firestoreService;
@@ -163,6 +176,7 @@ void main() {
       firestoreService: firestoreService,
       groupService: groupService,
       expenseService: expenseService,
+      settlementService: _FakeSettlementService(),
     );
   }
 

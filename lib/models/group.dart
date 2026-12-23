@@ -43,6 +43,7 @@ class Group {
     required this.currencyCode,
     required this.createdBy,
     required this.memberIds,
+    this.accountingRevision = 0,
     this.createdAt,
     this.updatedAt,
   });
@@ -53,6 +54,10 @@ class Group {
   final String currencyCode;
   final String createdBy;
   final List<String> memberIds;
+
+  /// Monotonically incremented on every expense mutation or approved settlement
+  /// so settlement approval transactions can detect stale balance snapshots.
+  final int accountingRevision;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -89,6 +94,7 @@ class Group {
       currencyCode: rawCurrency.isEmpty ? 'PKR' : rawCurrency.toUpperCase(),
       createdBy: (data['createdBy'] as String? ?? '').trim(),
       memberIds: memberIds,
+      accountingRevision: (data['accountingRevision'] as num?)?.toInt() ?? 0,
       createdAt: _parseDateTime(data['createdAt']),
       updatedAt: _parseDateTime(data['updatedAt']),
     );
@@ -105,6 +111,7 @@ class Group {
       'currencyCode': currencyCode.trim().toUpperCase(),
       'createdBy': createdBy.trim(),
       'memberIds': List<String>.unmodifiable(memberIds),
+      'accountingRevision': accountingRevision,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
@@ -118,6 +125,7 @@ class Group {
     String? currencyCode,
     String? createdBy,
     List<String>? memberIds,
+    int? accountingRevision,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -128,6 +136,7 @@ class Group {
       currencyCode: currencyCode ?? this.currencyCode,
       createdBy: createdBy ?? this.createdBy,
       memberIds: memberIds ?? this.memberIds,
+      accountingRevision: accountingRevision ?? this.accountingRevision,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

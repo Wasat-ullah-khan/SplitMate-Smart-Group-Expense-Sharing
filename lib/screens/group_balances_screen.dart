@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import '../models/expense.dart';
 import '../models/group.dart';
 import '../models/group_balance.dart';
+import '../models/settlement.dart';
 import '../models/user_profile.dart';
+import '../navigation/app_routes.dart';
 import '../services/auth_service.dart';
 import '../services/balance_service.dart';
 import '../services/expense_service.dart';
 import '../services/firestore_service.dart';
 import '../services/group_service.dart';
+import '../services/settlement_service.dart';
 import '../widgets/auth_status_banner.dart';
 import '../widgets/common_app_bar.dart';
 import '../widgets/custom_button.dart';
@@ -26,6 +29,7 @@ class GroupBalancesScreen extends StatefulWidget {
     required this.firestoreService,
     required this.groupService,
     required this.expenseService,
+    this.settlementService,
     this.balanceService = const BalanceService(),
     this.onToggleTheme,
   });
@@ -36,6 +40,7 @@ class GroupBalancesScreen extends StatefulWidget {
   final FirestoreService firestoreService;
   final GroupService groupService;
   final ExpenseService expenseService;
+  final SettlementService? settlementService;
   final BalanceService balanceService;
   final VoidCallback? onToggleTheme;
 
@@ -46,6 +51,7 @@ class GroupBalancesScreen extends StatefulWidget {
 class _GroupBalancesScreenState extends State<GroupBalancesScreen> {
   Group? _group;
   Stream<List<Expense>>? _expensesStream;
+  Stream<List<Settlement>>? _settlementsStream;
   final Map<String, UserProfile?> _memberProfiles = {};
   final Set<String> _requestedProfileUids = {};
 
@@ -60,6 +66,8 @@ class _GroupBalancesScreenState extends State<GroupBalancesScreen> {
     _group = widget.initialGroup;
     if (_group != null) {
       _expensesStream = widget.expenseService.watchGroupExpenses(_group!.id);
+      _settlementsStream =
+          widget.settlementService?.watchGroupSettlements(_group!.id);
     }
     _loadGroup();
   }
@@ -87,6 +95,8 @@ class _GroupBalancesScreenState extends State<GroupBalancesScreen> {
         _group = fetched;
         _isLoadingGroup = false;
         _expensesStream = widget.expenseService.watchGroupExpenses(fetched.id);
+        _settlementsStream =
+            widget.settlementService?.watchGroupSettlements(fetched.id);
       });
       await _loadProfilesForUids(_orderedMemberUids(fetched));
     } on GroupServiceException catch (e) {
@@ -112,6 +122,8 @@ class _GroupBalancesScreenState extends State<GroupBalancesScreen> {
     }
     setState(() {
       _expensesStream = widget.expenseService.watchGroupExpenses(group.id);
+      _settlementsStream =
+          widget.settlementService?.watchGroupSettlements(group.id);
     });
   }
 
@@ -275,69 +287,180 @@ class _GroupBalancesScreenState extends State<GroupBalancesScreen> {
         }
 
         final expenses = snapshot.data ?? const <Expense>[];
-        final summary = widget.balanceService.calculateGroupBalances(
-          group: group,
-          expenses: expenses,
-        );
-        _ensureExpenseProfilesLoaded(summary);
+        final settlementsStream = _settlementsStream;
+        if (settlementsStream == null) {
+          return _buildBalanceContent(
+            context: context,
+            group: group,
+            expenses: expenses,
+            settlements: const <Settlement>[],
+          );
+        }
 
-        return Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_groupErrorMessage != null) ...[
-                    AuthStatusBanner(
-                      message: _groupErrorMessage!,
-                      isError: true,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  _GroupSummaryCard(
-                    group: group,
-                    summary: summary,
-                    expenseCount: expenses.length,
-                  ),
-                  if (summary.ignoredCurrencyMismatchCount > 0) ...[
-                    const SizedBox(height: 12),
-                    AuthStatusBanner(
-                      message: summary.ignoredCurrencyMismatchCount == 1
-                          ? '1 expense in a different currency was excluded from these balances.'
-                          : '${summary.ignoredCurrencyMismatchCount} expenses in a different currency were excluded from these balances.',
-                      isError: true,
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  _SimplifiedDebtsCard(
-                    group: group,
-                    summary: summary,
-                    hasExpenses: expenses.isNotEmpty,
-                    nameForUid: (uid) => _resolveMemberIdentity(
-                      uid: uid,
-                      isAdmin: uid == group.createdBy.trim(),
-                    ).displayName,
-                  ),
-                  const SizedBox(height: 16),
-                  _MemberBalancesCard(
-                    group: group,
-                    summary: summary,
-                    isLoadingMembers: _isLoadingMembers,
-                    membersErrorMessage: _membersErrorMessage,
-                    onRetryMembers: () => _retryMemberProfiles(group),
-                    identityForUid: (uid) => _resolveMemberIdentity(
-                      uid: uid,
-                      isAdmin: uid == group.createdBy.trim(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        return StreamBuilder<List<Settlement>>(
+          stream: settlementsStream,
+          builder: (context, settlementSnapshot) {
+            if (settlementSnapshot.connectionState == ConnectionState.waiting &&
+                !settlementSnapshot.hasData &&
+                !settlementSnapshot.hasError) {
+              return const LoadingIndicator(message: 'Calculating balances...');
+            }
+
+            if (settlementSnapshot.hasError) {
+              final error = settlementSnapshot.error;
+              final message = error is SettlementServiceException
+                  ? error.message
+                  : 'Could not load settlements for balance calculation. Please try again.';
+              return _ErrorCard(
+                message: message,
+                onRetry: _retryExpenses,
+              );
+            }
+
+            return _buildBalanceContent(
+              context: context,
+              group: group,
+              expenses: expenses,
+              settlements: settlementSnapshot.data ?? const <Settlement>[],
+            );
+          },
         );
       },
+    );
+  }
+
+  Widget _buildBalanceContent({
+    required BuildContext context,
+    required Group group,
+    required List<Expense> expenses,
+    required List<Settlement> settlements,
+  }) {
+    final summary = widget.balanceService.calculateGroupBalances(
+      group: group,
+      expenses: expenses,
+      settlements: settlements,
+    );
+    _ensureExpenseProfilesLoaded(summary);
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_groupErrorMessage != null) ...[
+                AuthStatusBanner(
+                  message: _groupErrorMessage!,
+                  isError: true,
+                ),
+                const SizedBox(height: 12),
+              ],
+              _GroupSummaryCard(
+                group: group,
+                summary: summary,
+                expenseCount: expenses.length,
+              ),
+              if (summary.ignoredCurrencyMismatchCount > 0) ...[
+                const SizedBox(height: 12),
+                AuthStatusBanner(
+                  message: summary.ignoredCurrencyMismatchCount == 1
+                      ? '1 expense in a different currency was excluded from these balances.'
+                      : '${summary.ignoredCurrencyMismatchCount} expenses in a different currency were excluded from these balances.',
+                  isError: true,
+                ),
+              ],
+              if (summary.ignoredSettlementCurrencyMismatchCount > 0) ...[
+                const SizedBox(height: 12),
+                AuthStatusBanner(
+                  message: summary.ignoredSettlementCurrencyMismatchCount == 1
+                      ? '1 settlement in a different currency was excluded from these balances.'
+                      : '${summary.ignoredSettlementCurrencyMismatchCount} settlements in a different currency were excluded from these balances.',
+                  isError: true,
+                ),
+              ],
+              if (summary.hasSettlementInconsistency) ...[
+                const SizedBox(height: 12),
+                const AuthStatusBanner(
+                  message:
+                      'Accounting review needed: an expense change shifted a previously approved settlement past zero. New settlement requests and approvals are paused until reviewed.',
+                  isError: true,
+                ),
+              ],
+              if (widget.settlementService != null) ...[
+                const SizedBox(height: 16),
+                Builder(
+                  builder: (context) {
+                    final currentUid =
+                        widget.authService.currentUser?.uid.trim() ?? '';
+                    final isAdmin = currentUid.isNotEmpty &&
+                        currentUid == group.createdBy.trim();
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            CustomButton(
+                              label: isAdmin
+                                  ? 'Record Settlement'
+                                  : 'Submit Settlement Request',
+                              icon: isAdmin
+                                  ? Icons.handshake_outlined
+                                  : Icons.send_rounded,
+                              onPressed: () {
+                                Navigator.of(context).pushNamed(
+                                  AppRoutes.recordSettlement,
+                                  arguments: group,
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            CustomButton(
+                              label: 'Settlements & Requests',
+                              icon: Icons.history_rounded,
+                              isOutlined: true,
+                              onPressed: () {
+                                Navigator.of(context).pushNamed(
+                                  AppRoutes.settlementHistory,
+                                  arguments: group,
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+              const SizedBox(height: 16),
+              _SimplifiedDebtsCard(
+                group: group,
+                summary: summary,
+                hasExpenses: expenses.isNotEmpty,
+                nameForUid: (uid) => _resolveMemberIdentity(
+                  uid: uid,
+                  isAdmin: uid == group.createdBy.trim(),
+                ).displayName,
+              ),
+              const SizedBox(height: 16),
+              _MemberBalancesCard(
+                group: group,
+                summary: summary,
+                isLoadingMembers: _isLoadingMembers,
+                membersErrorMessage: _membersErrorMessage,
+                onRetryMembers: () => _retryMemberProfiles(group),
+                identityForUid: (uid) => _resolveMemberIdentity(
+                  uid: uid,
+                  isAdmin: uid == group.createdBy.trim(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

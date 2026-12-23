@@ -5,6 +5,7 @@ import 'services/auth_service.dart';
 import 'services/expense_service.dart';
 import 'services/firestore_service.dart';
 import 'services/group_service.dart';
+import 'services/settlement_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
 
@@ -17,6 +18,7 @@ class SplitMateApp extends StatefulWidget {
     this.firestoreService,
     this.groupService,
     this.expenseService,
+    this.settlementService,
   });
 
   final ThemeController? themeController;
@@ -24,6 +26,7 @@ class SplitMateApp extends StatefulWidget {
   final FirestoreService? firestoreService;
   final GroupService? groupService;
   final ExpenseService? expenseService;
+  final SettlementService? settlementService;
 
   @override
   State<SplitMateApp> createState() => _SplitMateAppState();
@@ -36,6 +39,7 @@ class _SplitMateAppState extends State<SplitMateApp> {
   late final FirestoreService _firestoreService;
   late final GroupService _groupService;
   late final ExpenseService _expenseService;
+  late final SettlementService _settlementService;
 
   @override
   void initState() {
@@ -48,6 +52,8 @@ class _SplitMateAppState extends State<SplitMateApp> {
         GroupService(firestoreService: _firestoreService);
     _expenseService = widget.expenseService ??
         ExpenseService(groupService: _groupService);
+    _settlementService = widget.settlementService ??
+        SettlementService(groupService: _groupService);
   }
 
   @override
@@ -77,6 +83,7 @@ class _SplitMateAppState extends State<SplitMateApp> {
               firestoreService: _firestoreService,
               groupService: _groupService,
               expenseService: _expenseService,
+              settlementService: _settlementService,
               onToggleTheme: () {
                 final brightness = switch (_themeController.value) {
                   ThemeMode.dark => Brightness.dark,

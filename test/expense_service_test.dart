@@ -202,10 +202,51 @@ class _FakeExpensesCollection
 
 class _FakeGroupDocRef implements DocumentReference<Map<String, dynamic>> {
   final Map<String, _FakeExpensesCollection> subcollections = {};
+  int accountingRevision = 0;
 
   @override
   CollectionReference<Map<String, dynamic>> collection(String path) {
     return subcollections.putIfAbsent(path, _FakeExpensesCollection.new);
+  }
+
+  @override
+  Future<void> update(Map<Object, Object?> data) async {
+    if (data.containsKey('accountingRevision')) {
+      accountingRevision++;
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeWriteBatch implements WriteBatch {
+  final List<Future<void> Function()> _ops = [];
+
+  @override
+  void set<T>(
+    DocumentReference<T> document,
+    T data, [
+    SetOptions? options,
+  ]) {
+    _ops.add(() => document.set(data, options));
+  }
+
+  @override
+  void update<T>(DocumentReference<T> document, T data) {
+    _ops.add(() => document.update(data as Map<Object, Object?>));
+  }
+
+  @override
+  void delete(DocumentReference<Object?> document) {
+    _ops.add(() => document.delete());
+  }
+
+  @override
+  Future<void> commit() async {
+    for (final op in _ops) {
+      await op();
+    }
   }
 
   @override
@@ -231,6 +272,9 @@ class _FakeFirebaseFirestore implements FirebaseFirestore {
 
   @override
   CollectionReference<Map<String, dynamic>> collection(String path) => groupsCol;
+
+  @override
+  WriteBatch batch() => _FakeWriteBatch();
 
   _FakeExpensesCollection expensesFor(String groupId) {
     return groupsCol

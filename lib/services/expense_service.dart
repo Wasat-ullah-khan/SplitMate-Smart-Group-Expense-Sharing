@@ -39,12 +39,18 @@ class ExpenseService {
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
   FirebaseAuth get _auth => _firebaseAuth ?? FirebaseAuth.instance;
 
-  CollectionReference<Map<String, dynamic>> _expensesCollection(String groupId) {
-    return _db
-        .collection(GroupService.groupsCollection)
-        .doc(groupId.trim())
-        .collection(expensesSubcollection);
+  DocumentReference<Map<String, dynamic>> _groupDoc(String groupId) {
+    return _db.collection(GroupService.groupsCollection).doc(groupId.trim());
   }
+
+  CollectionReference<Map<String, dynamic>> _expensesCollection(String groupId) {
+    return _groupDoc(groupId).collection(expensesSubcollection);
+  }
+
+  Map<String, dynamic> _revisionBumpFields() => <String, dynamic>{
+        'accountingRevision': FieldValue.increment(1),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
 
   String _requireCurrentUid() {
     final user = _auth.currentUser;
@@ -269,7 +275,10 @@ class ExpenseService {
         splits: payload.splits,
         createdBy: uid,
       );
-      await docRef.set(expense.toCreateMap());
+      final batch = _db.batch();
+      batch.set(docRef, expense.toCreateMap());
+      batch.update(_groupDoc(group.id), _revisionBumpFields());
+      await batch.commit();
       return expense;
     } on FirebaseException catch (e) {
       throw ExpenseServiceException(mapExpenseError(e), code: e.code);
@@ -461,7 +470,8 @@ class ExpenseService {
         );
       }
 
-      await docRef.update(<String, dynamic>{
+      final batch = _db.batch();
+      batch.update(docRef, <String, dynamic>{
         'title': payload.title,
         'description': payload.description,
         'amount': payload.amount,
@@ -472,6 +482,8 @@ class ExpenseService {
         'splits': payload.splits,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      batch.update(_groupDoc(group.id), _revisionBumpFields());
+      await batch.commit();
 
       return existing.copyWith(
         title: payload.title,
@@ -533,7 +545,10 @@ class ExpenseService {
         );
       }
 
-      await docRef.delete();
+      final batch = _db.batch();
+      batch.delete(docRef);
+      batch.update(_groupDoc(group.id), _revisionBumpFields());
+      await batch.commit();
     } on FirebaseException catch (e) {
       throw ExpenseServiceException(mapExpenseError(e), code: e.code);
     } on ExpenseServiceException {
